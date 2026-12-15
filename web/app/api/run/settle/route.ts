@@ -1,0 +1,25 @@
+import { NextResponse } from "next/server";
+import { currentUser } from "@/lib/server/session";
+import { ChainError, settleRun, userKeypair } from "@/lib/server/chain";
+
+export const dynamic = "force-dynamic";
+
+/** Body: { nonce: string } — waits for undelegation, settles on base, returns the payout. */
+export async function POST(req: Request) {
+  try {
+    const user = await currentUser();
+    if (!user) return NextResponse.json({ error: "unauth" }, { status: 401 });
+    const body = (await req.json().catch(() => null)) as { nonce?: unknown } | null;
+    const nonce = typeof body?.nonce === "string" || typeof body?.nonce === "number" ? BigInt(body.nonce) : null;
+    if (nonce === null) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    const player = userKeypair(user.secret_enc);
+    const result = await settleRun(player, nonce);
+    return NextResponse.json(result);
+  } catch (e) {
+    if (e instanceof ChainError) {
+      return NextResponse.json({ error: e.code, message: e.message }, { status: 400 });
+    }
+    console.error("run/settle", e);
+    return NextResponse.json({ error: "server_error" }, { status: 500 });
+  }
+}

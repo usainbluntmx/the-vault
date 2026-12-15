@@ -1,0 +1,48 @@
+import { NextResponse } from "next/server";
+import { createSession, createUser, isEmail, recordFaucet } from "@/lib/server/users";
+import { setSessionCookie } from "@/lib/server/session";
+import { ChainError, faucetFunding } from "@/lib/server/chain";
+
+const FAUCET_LAMPORTS = Number(process.env.FAUCET_LAMPORTS ?? 100_000_000); // 0.1 SOL
+
+export async function POST(req: Request) {
+  try {
+    if (!process.env.DATABASE_URL) {
+      return NextResponse.json({ error: "no_db" }, { status: 503 });
+    }
+    const body = (await req.json().catch(() => null)) as { email?: unknown; password?: unknown } | null;
+    const email = typeof body?.email === "string" ? body.email : "";
+    const password = typeof body?.password === "string" ? body.password : "";
+    if (!isEmail(email)) return NextResponse.json({ error: "bad_email" }, { status: 400 });
+    if (password.length < 8) return NextResponse.json({ error: "weak_password" }, { status: 400 });
+
+    let created;
+    try {
+      created = await createUser(email, password);
+    } catch (e) {
+      const msg = (e as Error)?.message ?? "";
+      if (msg.includes("duplicate key") || msg.includes("unique")) {
+        return NextResponse.json({ error: "email_taken" }, { status: 409 });
+      }
+      throw e;
+    }
+    const { user, keypair } = created;
+
+    let faucetSig: string | null = null;
+    let faucetErr: string | null = null;
+    try {
+      faucetSig = await faucetFunding(keypair.publicKey, FAUCET_LAMPORTS);
+      await recordFaucet(user.id, faucetSig, FAUCET_LAMPORTS);
+    } catch (e) {
+      faucetErr = e instanceof ChainError ? e.code : "faucet_failed";
+      console.error("faucet", e);
+    }
+
+    const token = await createSession(user.id);
+    await setSessionCookie(token);
+    return NextResponse.json({ address: user.wallet, faucetSig, faucetErr }, { status: 201 });
+  } catch (e) {
+    console.error("signup", e);
+    return NextResponse.json({ error: "server_error" }, { status: 500 });
+  }
+}

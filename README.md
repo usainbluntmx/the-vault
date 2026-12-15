@@ -3,49 +3,61 @@
 A solo extraction game on Solana + MagicBlock. Every order burns clock; the loot
 is only yours if you extract before the vault closes.
 
-**Status: program deployed to devnet (Dec 15, 21:47 CET), 5 vaults initialized,
-house funded with 0.5 SOL. Git repo not created yet (kickoff was Dec 15 11:00 CET).**
+**Status (Dec 15, 23:40 CET): playable end-to-end on devnet.** The lifecycle
+`start_run → delegate_run → ER open/close → extract → commit_run → settle` is
+verified on devnet and the payout matches the formula to the lamport; `lockdown`
+pays 0. The web client creates a custodial devnet wallet from email + password,
+funds it from a faucet, and plays through the API + a browser-held session key.
+Deploy target: Dokploy (homelab) via `docker-compose.yml` — see `docs/DEPLOY.md`.
 
 ## Layout
 
 ```
 programs/the-vault/   Anchor program (engine + vault params)
-web/                  Next.js client (map screen built, chain wiring next)
+web/                  Next.js app: game screens, auth + faucet API, PWA
+web/scripts/          devnet ops: bootstrap, full E2E, rescue a stuck run
 docs/PLAN.md          scope, vault table, schedule, cut list
 docs/UI.md            four screens, copy rules, art direction
+docs/DEPLOY.md        Dokploy deploy + env + verification checklist
+docker-compose.yml    web + postgres, Traefik labels for Dokploy
 ```
 
 ## Program
 
-- ID: `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — **deployed to devnet**
-  (ProgramData `EQtKpMeBsq8DfcdQtvCkJoVj6Nc1N1ZdhGXytNRZ3zXc`, authority
-  `Dj9VvhrDUMtumbkiY9dZPZQczmJHAwDvrdLY6kHoUDNS`, 286 360 bytes).
-- Engine: `Run` lives in the ER; `extract`/`lockdown` commit + undelegate;
-  `settle` on base pays from the house and writes `PlayerProgress`.
+- ID: `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — deployed to devnet
+  (upgrade authority `Dj9VvhrDUMtumbkiY9dZPZQczmJHAwDvrdLY6kHoUDNS`).
+- Engine: `Run` lives in the ER; `open_position` / `close_position` trade against
+  the Pyth Lazer feed inside the rollup; `extract` / `lockdown` only write state;
+  `commit_run` commits + undelegates (separate instruction: the ER rejects a
+  state write and the magic-program CPI in the same instruction with
+  `ExternalAccountDataModified`); `settle` on base pays from the house and
+  writes `PlayerProgress`.
 - Vaults are data (`VaultConfig`), not code.
 
-Commands:
-
 ```bash
-cargo test                 # 19 unit tests (clock, pnl, payout, settle math)
-anchor build               # .so + IDL
+# LiteSVM tests (19 flow + 9 unit). LiteSVM 0.10 only loads SBPF v0:
+cd programs/the-vault && cargo-build-sbf --arch v0 --sbf-out-dir ../../target/deploy-local
+cd ../.. && cargo test
 ```
 
 **Devnet runs agave 4.5.0 and SIMD-0500 is active: it rejects deployments of
-SBPF v0/v1/v2.** The program must be built with SBPF v3, which needs
-`cargo-build-sbf 4.5.0` (crate, installed at `~/.local/bin`) and the platform-tools
-v1.57 SDK; the anchor deploy path doesn't produce a v3 binary.
+SBPF v0/v1/v2.** Build with SBPF v3 (`cargo-build-sbf 4.5.0` from crates.io,
+platform-tools v1.57):
 
 ```bash
 cd programs/the-vault && cargo-build-sbf --arch v3 --sbf-out-dir ../../target/deploy
-cd ../.. && solana program deploy target/deploy/the_vault.so \
+cd ../.. && anchor idl build -o target/idl/the_vault.json && cp target/idl/the_vault.json web/lib/idl/
+solana program deploy target/deploy/the_vault.so \
   --program-id target/deploy/the_vault-keypair.json --url https://api.devnet.solana.com
 ```
 
-Vaults + house are bootstrapped from the UI table:
+Vaults, house and the full lifecycle:
 
 ```bash
-cd web && node scripts/init-devnet.mts
+cd web && node scripts/init-devnet.mts        # init_vault x5 + fund house (idempotent)
+node scripts/e2e-devnet.mts                    # extract path: payout == formula
+node scripts/e2e-devnet.mts --lockdown         # clock runs out: payout 0
+RUN=<run> NONCE=<u64> node scripts/rescue-run.mts   # lockdown + commit + settle a stuck run
 ```
 
 ## Web
@@ -54,37 +66,52 @@ cd web && node scripts/init-devnet.mts
 cd web && pnpm install && pnpm dev   # http://localhost:3000
 ```
 
-The map screen renders from `web/lib/vaults.ts`. Chain wiring is next:
-session key, `start_run` + `delegate_run`, ER trades, `extract` → `settle`.
+- `lib/vaults.ts` — the campaign table (ids, fees, caps, modifiers).
+- `lib/program.ts` — PDAs, delegation status via the MagicBlock router, ER
+  connection, tx helpers, Pyth Lazer price decode (`price i64 @73`, `exp i32 @89`,
+  `publish_time i64 @93`). Feeds only publish inside the rollups: base reads are
+  stale (measured: price 0, ~590 days old); the four ER endpoints are 0–1 s fresh.
+- `lib/server/*` — Postgres (lazy `ensureSchema`), scrypt password hashes,
+  AES-256-GCM encrypted custodial wallets, session cookies, chain signer.
+- `app/api/auth/*` — signup (creates wallet + faucet transfer), login, logout, me.
+- `app/api/run/*` — `start` (start_run + delegate_run, returns ER endpoint),
+  `extract` (adds the player signature to the client-built ER tx), `settle`
+  (waits undelegation, settles on base, returns payout + progress).
+- `app/api/health` — DB ping, house balance, env presence (no secrets).
+- `components/Game.tsx` — live price from the ER feed, session key held in the
+  browser for `open_position` / `close_position` / `commit_run`, no wallet popup.
+- `lib/game.ts` — the same clock/pnl/payout math the program uses, for display;
+  `lib/__tests__/parity.test.ts` locks it against the Rust vectors.
 
-The client is **fully playable in mock mode** right now: map → door → run →
-result, with the real clock/pnl/extract/lockdown math from `web/lib/game.ts`
-and a seeded random-walk price. `pnpm build` and `tsc --noEmit` are green.
-Wiring the chain swaps the price source and the handlers, not the screens.
+**Custodial demo wallet.** Signup creates a random Solana keypair, keeps the
+secret encrypted (AES-256-GCM, `VAULT_MASTER_KEY`) and sends `FAUCET_LAMPORTS`
+(0.1 SOL) from the faucet wallet once. Devnet only, test funds, no real money.
+The faucet secret is NOT the program authority key.
 
 ### PWA
 
 Installable as a standalone app (`app/manifest.ts` + `public/sw.js`):
+manifest `standalone` + `#05070c`, icons 192/512 + maskable, apple-touch 180;
+SW precaches the shell, network-first navigations, cache-first same-origin
+static assets, never touches RPC/MagicBlock/`/api`. Install chip under the map
+(native prompt on Android, `SHARE → ADD TO HOME` on iOS Safari). iOS metadata
+`appleWebApp` + `viewport-fit=cover` + `env(safe-area-inset-*)` everywhere, and
+mobile layouts verified at 320×568, 375×667, 390×844 and 844×390 landscape.
 
-- manifest: `THE VAULT`, `standalone`, `theme_color` / `background_color` `#05070c`,
-  icons 192 / 512 + maskable 512 (`public/icons/`), apple-touch icon 180
-  (`app/apple-icon.png`).
-- service worker: precaches the shell, network-first for navigations with an
-  offline fallback, cache-first for same-origin static assets. It **never**
-  touches RPC, MagicBlock endpoints, feeds or `/api` (third-party and `/api` are
-  skipped). Bump `VERSION` in `public/sw.js` to drop old caches.
-- install chip under the map: native prompt on Chrome/Android
-  (`beforeinstallprompt`), `SHARE → ADD TO HOME` hint on iOS Safari (the only
-  place iOS installs from — in-app browsers can't install). Hidden in standalone.
-- iOS: `appleWebApp` metadata (`black-translucent`) + `viewport-fit=cover` with
-  `env(safe-area-inset-*)` padding on every screen.
-- Needs HTTPS in production (Vercel or any host); `localhost` works for testing.
+## Deploy
 
-```bash
-cd web && pnpm build && pnpm start   # then check /manifest.webmanifest and your DevTools > Application
-```
+Dokploy (Docker Compose) — env values live in `~/.config/solana/the-vault-env.txt`
+(mode 0600, never committed). Full steps and verification: `docs/DEPLOY.md`.
 
 ## Rules
 
-- No commits until the Blitz kickoff (Dec 15, 11:00 CET).
 - Devnet only. Test funds. No real money.
+- No commit ever includes a keypair, a secret, or the env file.
+
+## Built at Solana Blitz v11
+
+El motor (reloj, PnL, extract/lockdown, delegación ER) se prototipó localmente
+antes del evento para validar el stack. El repo del evento se creó el 15 dic y
+el código se portó desde ese prototipo. Lo construido durante la semana: deploy
+en devnet, `commit_run`, E2E verificado, mapa, cinco bóvedas, UI móvil, PWA,
+cuentas custodiales con faucet y el pipeline de deploy en Dokploy.

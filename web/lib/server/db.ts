@@ -1,0 +1,55 @@
+import postgres from "postgres";
+
+export type UserRow = {
+  id: number;
+  email: string;
+  password_hash: string;
+  wallet: string;
+  secret_enc: string;
+  faucet_sig: string | null;
+  upfront_lamports: number;
+  created_at: string;
+};
+
+let _sql: postgres.Sql | null = null;
+let _schema: Promise<void> | null = null;
+
+export function db(): postgres.Sql {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set");
+  if (!_sql) _sql = postgres(url, { max: 5, prepare: false, onnotice: () => {} });
+  return _sql;
+}
+
+/** Idempotent schema. Runs once per server process. */
+export function ensureSchema(): Promise<void> {
+  if (!_schema) {
+    _schema = (async () => {
+      const sql = db();
+      await sql`
+        create table if not exists vault_users (
+          id bigserial primary key,
+          email text not null unique,
+          password_hash text not null,
+          wallet text not null unique,
+          secret_enc text not null,
+          faucet_sig text,
+          upfront_lamports bigint not null default 0,
+          created_at timestamptz not null default now()
+        )
+      `;
+      await sql`
+        create table if not exists vault_sessions (
+          token_hash text primary key,
+          user_id bigint not null references vault_users(id) on delete cascade,
+          expires_at timestamptz not null
+        )
+      `;
+      await sql`create index if not exists vault_sessions_user on vault_sessions(user_id)`;
+    })().catch((e) => {
+      _schema = null;
+      throw e;
+    });
+  }
+  return _schema;
+}

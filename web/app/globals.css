@@ -271,6 +271,100 @@ button {
   text-transform: uppercase;
 }
 
+/* ------------------------------- auth screen ------------------------------ */
+
+.auth-card {
+  max-width: 380px;
+  padding-top: 30px;
+}
+
+.auth-card .brand {
+  font-size: 22px;
+  margin-bottom: 6px;
+}
+
+.auth-rule {
+  margin-bottom: 22px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-field span {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.auth-field input {
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+}
+
+.auth-field input:focus {
+  border-color: var(--acid);
+}
+
+.auth-form .cta {
+  margin-top: 8px;
+}
+
+.auth-error {
+  margin-top: 14px;
+  color: var(--alarm);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-align: center;
+}
+
+.auth-toggle {
+  display: block;
+  width: 100%;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.auth-toggle:hover {
+  color: var(--ink);
+}
+
+.notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(86px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: 88vw;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 77, 61, 0.5);
+  background: rgba(5, 7, 12, 0.92);
+  color: var(--alarm);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-align: center;
+  z-index: 20;
+  pointer-events: none;
+}
+
 /* ------------------------------- run screen ------------------------------ */
 
 .run {

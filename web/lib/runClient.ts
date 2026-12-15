@@ -1,0 +1,255 @@
+"use client";
+
+import * as anchor from "@anchor-lang/core";
+import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
+import { MAGIC_CONTEXT_ID, MAGIC_PROGRAM_ID } from "@magicblock-labs/ephemeral-rollups-sdk";
+import { FEEDS, IDL, readPriceLive } from "./program";
+import type { Vault } from "./vaults";
+
+const FIXED = 1_000_000_000;
+
+export class ApiError extends Error {
+  code: string;
+  constructor(code: string, message?: string) {
+    super(message ?? code);
+    this.code = code;
+  }
+}
+
+async function api<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string } & T;
+  if (!res.ok) throw new ApiError(data.error ?? `http_${res.status}`, data.message);
+  return data;
+}
+
+export type Me = {
+  signedIn: boolean;
+  address?: string;
+  balance?: number;
+  funded?: boolean;
+  progress?: { best: number[]; cleared: number; runs: number };
+};
+
+export const getMe = () => api<Me>("/api/auth/me");
+
+export type RunView = {
+  nonce: string;
+  run: string;
+  erUrl: string;
+  feed: PublicKey;
+  session: Keypair;
+  /** base58 of the custodial player wallet (signer for extract) */
+  player: string;
+  status: "open" | "extracted" | "locked";
+  bankroll: number;
+  realized: number;
+  side: 0 | 1 | -1;
+  notional: number;
+  entryPrice: number;
+  startTs: number;
+  deadline: number;
+  trades: number;
+  costSecs: number;
+  drainSecs: number;
+  capBps: number;
+  clearBps: number;
+  maxLeverage: number;
+  modifiers: number;
+};
+
+function sessionProgram(connection: Connection, session: Keypair): any {
+  const wallet = {
+    publicKey: session.publicKey,
+    signTransaction: async <T>(tx: T) => {
+      (tx as Transaction).partialSign(session);
+      return tx;
+    },
+    signAllTransactions: async <T>(txs: T[]) => {
+      (txs as Transaction[]).forEach((tx) => tx.partialSign(session));
+      return txs;
+    },
+  };
+  const provider = new anchor.AnchorProvider(connection, wallet as never, {
+    commitment: "confirmed",
+    preflightCommitment: "confirmed",
+  });
+  return new anchor.Program(IDL, provider);
+}
+
+async function sendEr(
+  er: Connection,
+  session: Keypair,
+  builder: { transaction: () => Promise<Transaction> },
+  skipPreflight = true,
+): Promise<string> {
+  const tx = await builder.transaction();
+  tx.feePayer = session.publicKey;
+  const { blockhash } = await er.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  tx.partialSign(session);
+  const sig = await er.sendRawTransaction(tx.serialize(), {
+    skipPreflight,
+    preflightCommitment: "confirmed",
+  });
+  for (let i = 0; i < 25; i++) {
+    const st = await er.getSignatureStatuses([sig]);
+    const v = st.value[0];
+    if (v && (v.confirmationStatus === "confirmed" || v.confirmationStatus === "finalized")) {
+      if (v.err) throw new ApiError("tx_failed", JSON.stringify(v.err));
+      return sig;
+    }
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  throw new ApiError("tx_unconfirmed");
+}
+
+function mapRun(raw: any, base: Omit<RunView, "status" | "bankroll" | "realized" | "side" | "notional" | "entryPrice" | "startTs" | "deadline" | "trades" | "costSecs" | "drainSecs" | "capBps" | "clearBps" | "maxLeverage" | "modifiers">): RunView {
+  return {
+    ...base,
+    status: Object.keys(raw.status)[0] as RunView["status"],
+    bankroll: Number(raw.bankroll) / FIXED,
+    realized: Number(raw.realized) / FIXED,
+    side: Number(raw.side) as 0 | 1 | -1,
+    notional: Number(raw.notional) / FIXED,
+    entryPrice: Number(raw.entryPrice) / FIXED,
+    startTs: Number(raw.startTs) * 1000,
+    deadline: Number(raw.deadline) * 1000,
+    trades: Number(raw.trades),
+    costSecs: Number(raw.tradeCostSecs),
+    drainSecs: Number(raw.holdDrainSecs),
+    capBps: Number(raw.payoutCapBps),
+    clearBps: Number(raw.clearBps),
+    maxLeverage: Number(raw.maxLeverage),
+    modifiers: Number(raw.modifiers),
+  };
+}
+
+async function fetchRunView(ctx: Omit<RunView, "status" | "bankroll" | "realized" | "side" | "notional" | "entryPrice" | "startTs" | "deadline" | "trades" | "costSecs" | "drainSecs" | "capBps" | "clearBps" | "maxLeverage" | "modifiers">): Promise<RunView> {
+  const er = new Connection(ctx.erUrl, "confirmed");
+  const program = sessionProgram(er, ctx.session);
+  const raw: any = await program.account.run.fetch(new PublicKey(ctx.run));
+  return mapRun(raw, ctx);
+}
+
+export async function startLiveRun(vault: Vault, player: string): Promise<RunView> {
+  const session = Keypair.generate();
+  const started = await api<{ nonce: string; run: string; erUrl: string }>("/api/run/start", {
+    vaultId: vault.id,
+    session: session.publicKey.toBase58(),
+  });
+  const base = {
+    nonce: started.nonce,
+    run: started.run,
+    erUrl: started.erUrl,
+    session,
+    player,
+    feed: FEEDS[vault.asset].address,
+  };
+  return fetchRunView(base);
+}
+
+export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Promise<RunView> {
+  const er = new Connection(ctx.erUrl, "confirmed");
+  const program = sessionProgram(er, ctx.session);
+  await sendEr(
+    er,
+    ctx.session,
+    program.methods.openPosition(new anchor.BN(ctx.nonce), side, leverage).accounts({
+      session: ctx.session.publicKey,
+      run: new PublicKey(ctx.run),
+      feed: ctx.feed,
+    }),
+  );
+  return fetchRunView(ctx);
+}
+
+export async function liveClose(ctx: RunView): Promise<RunView> {
+  const er = new Connection(ctx.erUrl, "confirmed");
+  const program = sessionProgram(er, ctx.session);
+  await sendEr(
+    er,
+    ctx.session,
+    program.methods.closePosition(new anchor.BN(ctx.nonce)).accounts({
+      session: ctx.session.publicKey,
+      run: new PublicKey(ctx.run),
+      feed: ctx.feed,
+    }),
+  );
+  return fetchRunView(ctx);
+}
+
+async function commitRun(ctx: RunView): Promise<void> {
+  const er = new Connection(ctx.erUrl, "confirmed");
+  const program = sessionProgram(er, ctx.session);
+  await sendEr(
+    er,
+    ctx.session,
+    program.methods.commitRun(new anchor.BN(ctx.nonce)).accounts({
+      payer: ctx.session.publicKey,
+      run: new PublicKey(ctx.run),
+      magicProgram: MAGIC_PROGRAM_ID,
+      magicContext: MAGIC_CONTEXT_ID,
+    }),
+  );
+}
+
+export type SettleResult = {
+  sig: string;
+  payout: number;
+  cleared: boolean;
+  best: number;
+  runs: number;
+  status: string;
+  equity: number;
+};
+
+/** Extract: the client builds + signs the ER tx, the API adds the player signature. */
+export async function liveExtract(ctx: RunView): Promise<SettleResult> {
+  const er = new Connection(ctx.erUrl, "confirmed");
+  const program = sessionProgram(er, ctx.session);
+  const tx: Transaction = await program.methods
+    .extract(new anchor.BN(ctx.nonce))
+    .accounts({
+      payer: ctx.session.publicKey,
+      player: new PublicKey(ctx.player),
+      run: new PublicKey(ctx.run),
+      feed: ctx.feed,
+    })
+    .transaction();
+  tx.feePayer = ctx.session.publicKey;
+  tx.recentBlockhash = (await er.getLatestBlockhash("confirmed")).blockhash;
+  tx.partialSign(ctx.session);
+  await api<{ sig: string }>("/api/run/extract", {
+    nonce: ctx.nonce,
+    tx: tx.serialize({ requireAllSignatures: false }).toString("base64"),
+  });
+  await commitRun(ctx);
+  return api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
+}
+
+/** Clock ran out or liquidated: session locks the run, no player signature needed. */
+export async function liveLockdown(ctx: RunView): Promise<SettleResult> {
+  const er = new Connection(ctx.erUrl, "confirmed");
+  const program = sessionProgram(er, ctx.session);
+  await sendEr(
+    er,
+    ctx.session,
+    program.methods.lockdown(new anchor.BN(ctx.nonce)).accounts({
+      payer: ctx.session.publicKey,
+      run: new PublicKey(ctx.run),
+    }),
+  );
+  await commitRun(ctx);
+  return api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
+}
+
+export async function readLivePrice(asset: string): Promise<number | null> {
+  const feed = FEEDS[asset];
+  if (!feed) return null;
+  return readPriceLive(feed.address);
+}

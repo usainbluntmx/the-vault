@@ -1,0 +1,29 @@
+import { NextResponse } from "next/server";
+import { PublicKey } from "@solana/web3.js";
+import { currentUser } from "@/lib/server/session";
+import { progressFor } from "@/lib/server/chain";
+import { baseConnection } from "@/lib/program";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const user = await currentUser();
+    if (!user) return NextResponse.json({ signedIn: false });
+    const wallet = new PublicKey(user.wallet);
+    const [balance, progress] = await Promise.all([
+      baseConnection().getBalance(wallet).catch(() => 0),
+      progressFor(wallet),
+    ]);
+    return NextResponse.json({
+      signedIn: true,
+      address: user.wallet,
+      balance,
+      funded: Boolean(user.faucet_sig),
+      progress: progress ?? { best: Array(8).fill(0), cleared: 0, runs: 0 },
+    });
+  } catch (e) {
+    console.error("me", e);
+    return NextResponse.json({ error: "server_error" }, { status: 500 });
+  }
+}

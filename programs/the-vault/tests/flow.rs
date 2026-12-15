@@ -169,11 +169,13 @@ fn close_ix(session: &Pubkey, run: &Pubkey, feed: &Pubkey, nonce: u64) -> Instru
 
 fn setup_with(duration_secs: i64, trade_cost_secs: i64) -> H {
     let mut svm = LiteSVM::new();
+    // LiteSVM 0.10 loads SBPF v0 only; devnet needs v3 (SIMD-0500).
+    // Build the test artifact with: cargo-build-sbf --arch v0 --sbf-out-dir ../../target/deploy-local
     let so = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../target/deploy/the_vault.so"
+        "/../../target/deploy-local/the_vault.so"
     ))
-    .expect("compila el programa antes: anchor build");
+    .expect("build the LiteSVM artifact: cargo-build-sbf --arch v0 --sbf-out-dir ../../target/deploy-local");
     svm.add_program(the_vault::ID, &so).expect("add_program");
 
     let player = Keypair::new();
@@ -337,9 +339,9 @@ fn init_vault_rejects_out_of_range_params() {
     let mut svm = LiteSVM::new();
     let so = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../target/deploy/the_vault.so"
+        "/../../target/deploy-local/the_vault.so"
     ))
-    .unwrap();
+    .expect("build the LiteSVM artifact: cargo-build-sbf --arch v0 --sbf-out-dir ../../target/deploy-local");
     svm.add_program(the_vault::ID, &so).expect("add_program");
     let payer = Keypair::new();
     svm.airdrop(&payer.pubkey(), 10_000_000_000).unwrap();

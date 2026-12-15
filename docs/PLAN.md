@@ -1,10 +1,12 @@
 # THE VAULT × Solana Blitz v11 — plan de implementación
 
 **Evento:** Solana Blitz v11 · "Play the Market" (MagicBlock)
-**Kickoff:** mar 15 dic 2026, 11:00 CET (10:00 UTC)
-**Deadline:** mar 22 dic 2026, 11:00 CET — **12 días desde hoy (9 dic)**
-**Programa:** `the_vault` · `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` (keypair local, **no desplegado**)
-**Workspace:** `~/work/the-vault` — **sin git, sin commits hasta el 15 dic**
+**Kickoff:** mar 15 dic 2026, 11:00 CET (10:00 UTC) — **pasado**
+**Deadline:** mar 22 dic 2026, 11:00 CET — **6 días desde el 15 dic, 23:40 CET**
+**Programa:** `the_vault` · `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — **desplegado en devnet** (15 dic 21:47 CET; upgrade con `commit_run` a las 23:11 CET)
+**Workspace:** `~/work/the-vault` — git inicializado el 15 dic
+
+> **Estado real al 15 dic, 23:40 CET (manda sobre las fechas de abajo):** motor, deploy, `init_vault`×5, house 0.5 SOL y E2E `start_run → delegate_run → open → close → extract → commit_run → settle` verificados en devnet (payout == fórmula ±0 lamparks; `lockdown` paga 0). `extract`/`lockdown` ya no commitean: el ER rechaza escritura de estado + CPI al magic program en la misma instrucción (`ExternalAccountDataModified`), así que se añadió `commit_run`. Web con UI móvil, PWA instalable, cuentas custodiales email+contraseña con faucet 0.1 SOL, API `/api/run/*` y cliente con session key (sin popups). Pendiente: prueba HTTP/DB post-deploy, simulador de tuning, bots, video y submit. Deploy: Dokploy (`docker-compose.yml`, `docs/DEPLOY.md`), secretos en `~/.config/solana/the-vault-env.txt` (0600).
 
 **Objetivo en una frase:** un juego solo, de runs de 90 segundos, donde cada trade te cuesta reloj y tienes que extraer antes de que la bóveda se cierre; cinco bóvedas en un mapa, una por verbo, la última como boss.
 
@@ -148,14 +150,14 @@ Detalle completo en `docs/UI.md`.
 
 ## 9. Criterios de aceptación (binarios)
 
-- [ ] `cargo test` en verde.
-- [ ] `anchor build` produce `.so` + IDL sin errores.
-- [ ] Programa desplegado en devnet; `getAccountInfo` devuelve `executable=true`.
-- [ ] Localnet/devnet: `start_run → delegate → open → close → extract → settle` produce un payout igual a la fórmula (±1 lamport).
-- [ ] `lockdown` con reloj en 0 paga 0 y cierra la run.
-- [ ] Una run completa en browser en < 90 s, con una sola wallet y sin popup por trade.
-- [ ] La pantalla RUN no tiene más de 8 palabras de copy fuera de números.
-- [ ] El mapa muestra 5 nodos jugables + 2 bloqueados.
+- [x] `cargo test` en verde.
+- [x] `anchor build` produce `.so` + IDL sin errores.
+- [x] Programa desplegado en devnet; `getAccountInfo` devuelve `executable=true`.
+- [x] Localnet/devnet: `start_run → delegate → open → close → extract → settle` produce un payout igual a la fórmula (±1 lamport). (script `web/scripts/e2e-devnet.mts`, ±0)
+- [x] `lockdown` con reloj en 0 paga 0 y cierra la run. (`e2e-devnet.mts --lockdown` + `rescue-run.mts`)
+- [ ] Una run completa en browser en < 90 s, con una sola wallet y sin popup por trade. (cliente cableado; falta la prueba HTTP/DB tras el deploy)
+- [x] La pantalla RUN no tiene más de 8 palabras de copy fuera de números.
+- [x] El mapa muestra 5 nodos jugables + 2 bloqueados.
 - [ ] Video de 40–60 s con una run ganada y una perdida.
 
 ---

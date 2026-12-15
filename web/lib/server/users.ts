@@ -1,0 +1,79 @@
+import {
+  db,
+  ensureSchema,
+  type UserRow,
+} from "./db";
+import { encryptSecret, hashPassword, sha256Hex, verifyPassword } from "./crypto";
+import { Keypair } from "@solana/web3.js";
+import { randomBytes } from "node:crypto";
+
+const SESSION_DAYS = 30;
+
+export type NewUser = { user: UserRow; keypair: Keypair };
+
+export async function createUser(emailRaw: string, password: string): Promise<NewUser> {
+  await ensureSchema();
+  const email = emailRaw.trim().toLowerCase();
+  const keypair = Keypair.generate();
+  const passwordHash = hashPassword(password);
+  const enc = encryptSecret(keypair.secretKey);
+  const sql = db();
+  const rows = await sql<UserRow[]>`
+    insert into vault_users (email, password_hash, wallet, secret_enc)
+    values (${email}, ${passwordHash}, ${keypair.publicKey.toBase58()}, ${enc})
+    returning id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, created_at
+  `;
+  return { user: rows[0], keypair };
+}
+
+export async function login(emailRaw: string, password: string): Promise<UserRow | null> {
+  await ensureSchema();
+  const email = emailRaw.trim().toLowerCase();
+  const sql = db();
+  const rows = await sql<UserRow[]>`
+    select id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, created_at
+    from vault_users where email = ${email} limit 1
+  `;
+  const user = rows[0];
+  if (!user || !verifyPassword(password, user.password_hash)) return null;
+  return user;
+}
+
+export async function recordFaucet(userId: number, sig: string, lamports: number): Promise<void> {
+  const sql = db();
+  await sql`update vault_users set faucet_sig = ${sig}, upfront_lamports = ${lamports} where id = ${userId}`;
+}
+
+export async function createSession(userId: number): Promise<string> {
+  await ensureSchema();
+  const token = randomBytes(32).toString("hex");
+  const sql = db();
+  const expires = new Date(Date.now() + SESSION_DAYS * 24 * 3600 * 1000);
+  await sql`
+    insert into vault_sessions (token_hash, user_id, expires_at)
+    values (${sha256Hex(token)}, ${userId}, ${expires})
+  `;
+  return token;
+}
+
+export async function userFromToken(token: string): Promise<UserRow | null> {
+  await ensureSchema();
+  const sql = db();
+  const rows = await sql<UserRow[]>`
+    select u.id, u.email, u.password_hash, u.wallet, u.secret_enc, u.faucet_sig, u.upfront_lamports, u.created_at
+    from vault_sessions s
+    join vault_users u on u.id = s.user_id
+    where s.token_hash = ${sha256Hex(token)} and s.expires_at > now()
+    limit 1
+  `;
+  return rows[0] ?? null;
+}
+
+export async function destroySession(token: string): Promise<void> {
+  const sql = db();
+  await sql`delete from vault_sessions where token_hash = ${sha256Hex(token)}`;
+}
+
+export function isEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}

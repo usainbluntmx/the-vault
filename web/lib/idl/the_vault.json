@@ -65,6 +65,74 @@
       ]
     },
     {
+      "name": "commit_run",
+      "docs": [
+        "ER. Commit the finished run and hand ownership back to the base layer.",
+        "Kept separate from `extract`/`lockdown`: the rollup rejects an",
+        "instruction that both mutates a non-magic account and CPIs into the",
+        "magic program (ExternalAccountDataModified).",
+        "Any signer may commit once the deadline passed, so an abandoned run is",
+        "never stuck delegated."
+      ],
+      "discriminator": [
+        56,
+        156,
+        109,
+        85,
+        156,
+        162,
+        63,
+        150
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "run.player",
+                "account": "Run"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magic_context",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "_nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "delegate_run",
       "docs": [
         "BASE. Delegate the run to the ER. After this, every game instruction is",
@@ -296,15 +364,6 @@
         },
         {
           "name": "feed"
-        },
-        {
-          "name": "magic_program",
-          "address": "Magic11111111111111111111111111111111111111"
-        },
-        {
-          "name": "magic_context",
-          "writable": true,
-          "address": "MagicContext1111111111111111111111111111111"
         }
       ],
       "args": [
@@ -407,15 +466,6 @@
               }
             ]
           }
-        },
-        {
-          "name": "magic_program",
-          "address": "Magic11111111111111111111111111111111111111"
-        },
-        {
-          "name": "magic_context",
-          "writable": true,
-          "address": "MagicContext1111111111111111111111111111111"
         }
       ],
       "args": [

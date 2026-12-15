@@ -1,113 +1,279 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import AuthScreen from "./AuthScreen";
 import DoorScreen from "./DoorScreen";
 import MapScreen from "./MapScreen";
 import ResultScreen from "./ResultScreen";
 import RunScreen from "./RunScreen";
-import {
-  createRun,
-  closePosition,
-  extractRun,
-  isCleared,
-  lockdownRun,
-  openPosition,
-  outcomeOf,
-  type Run,
-  type Side,
-} from "@/lib/game";
-import { useMockMarket } from "@/lib/price";
-import {
-  EMPTY_PROGRESS,
-  loadProgress,
-  saveResult,
-  type Progress,
-} from "@/lib/progress";
+import { BANKROLL, type Run, type Side } from "@/lib/game";
+import type { Progress } from "@/lib/progress";
 import type { Vault } from "@/lib/vaults";
+import {
+  ApiError,
+  getMe,
+  liveClose,
+  liveExtract,
+  liveLockdown,
+  liveOpen,
+  readLivePrice,
+  startLiveRun,
+  type Me,
+  type RunView,
+  type SettleResult,
+} from "@/lib/runClient";
 
 type Screen =
   | { kind: "map" }
   | { kind: "door"; vault: Vault }
-  | { kind: "run"; vault: Vault; run: Run }
-  | { kind: "result"; vault: Vault; run: Run };
+  | { kind: "run"; vault: Vault; ctx: RunView }
+  | { kind: "result"; vault: Vault; run: Run; cleared: boolean; best: number };
 
-export default function Game() {
-  const [screen, setScreen] = useState<Screen>({ kind: "map" });
-  const [progress, setProgress] = useState<Progress>(EMPTY_PROGRESS);
-  const [seed, setSeed] = useState(1);
+const ERROR_TEXT: Record<string, string> = {
+  unauth: "SESSION EXPIRED",
+  house_low: "THE HOUSE IS LOW",
+  faucet_low: "FAUCET EMPTY",
+  delegation_timeout: "THE VAULT WAS SLOW",
+  settle_timeout: "SETTLE TIMED OUT",
+  not_delegated: "RUN NOT LIVE",
+  tx_failed: "TRANSACTION FAILED",
+  vault_missing: "VAULT NOT FOUND",
+  bad_session: "BAD SESSION KEY",
+  network: "NO SIGNAL",
+};
+
+function progressFrom(me: Me): Progress {
+  const p: Progress = { best: {}, cleared: [] };
+  const raw = me.progress;
+  if (!raw) return p;
+  raw.best.forEach((v, i) => {
+    if (v > 0) p.best[i] = v / 1e9;
+  });
+  for (let i = 0; i < 8; i++) if ((raw.cleared >> i) & 1) p.cleared.push(i);
+  return p;
+}
+
+function toRun(vault: Vault, ctx: RunView): Run {
+  return {
+    vaultId: vault.id,
+    status: ctx.status,
+    bankroll: ctx.bankroll || BANKROLL,
+    realized: ctx.realized,
+    side: ctx.side,
+    notional: ctx.notional,
+    entryPrice: ctx.entryPrice,
+    entryAt: ctx.startTs,
+    deadline: ctx.deadline,
+    totalMs: Math.max(1, ctx.deadline - ctx.startTs),
+    costMs: ctx.costSecs * 1000,
+    drain: ctx.drainSecs,
+    capBps: ctx.capBps,
+    clearBps: ctx.clearBps,
+    trades: ctx.trades,
+    equityAtEnd: 0,
+  };
+}
+
+function useLivePrice(asset: string, fast: boolean, epoch: number) {
+  const [price, setPrice] = useState(0);
+  const [series, setSeries] = useState<number[]>([]);
+  const lastEpoch = useRef(epoch);
 
   useEffect(() => {
-    setProgress(loadProgress());
+    if (lastEpoch.current !== epoch) {
+      lastEpoch.current = epoch;
+      setSeries([]);
+    }
+  }, [epoch]);
+
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      const p = await readLivePrice(asset).catch(() => null);
+      if (!alive || !p || p <= 0) return;
+      setPrice(p);
+      setSeries((s) => [...s.slice(-150), p]);
+    };
+    tick();
+    const id = setInterval(tick, fast ? 900 : 3000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [asset, fast]);
+
+  return { price, series };
+}
+
+export default function Game() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [screen, setScreen] = useState<Screen>({ kind: "map" });
+  const [progress, setProgress] = useState<Progress>({ best: {}, cleared: [] });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [epoch, setEpoch] = useState(0);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flash = useCallback((msg: string) => {
+    setNotice(msg);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 4000);
   }, []);
+
+  const refresh = useCallback(async () => {
+    const m = await getMe().catch(() => null);
+    setMe(m ?? { signedIn: false });
+    if (m?.signedIn) setProgress(progressFrom(m));
+    return m;
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [screen.kind]);
 
-  const activeVault = screen.kind === "map" ? null : screen.vault;
-  const { price, series } = useMockMarket(
-    activeVault?.asset ?? "SOL",
-    seed,
-    screen.kind === "run",
+  const asset = screen.kind === "map" ? "SOL" : screen.vault.asset;
+  const { price, series } = useLivePrice(asset, screen.kind === "run", epoch);
+
+  const fail = useCallback(
+    (e: unknown) => {
+      const code = e instanceof ApiError ? e.code : "";
+      flash(ERROR_TEXT[code] ?? "NO SIGNAL");
+    },
+    [flash],
   );
 
-  function finish(vault: Vault, run: Run) {
-    const outcome = outcomeOf(run, vault);
-    setProgress(saveResult(vault.id, outcome.equity, isCleared(run)));
-    setScreen({ kind: "result", vault, run });
+  async function enter(vault: Vault) {
+    if (!me?.address || busy) return;
+    setBusy(true);
+    try {
+      setEpoch((x) => x + 1);
+      const ctx = await startLiveRun(vault, me.address);
+      setScreen({ kind: "run", vault, ctx });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function start(vault: Vault) {
-    const nextSeed = Date.now();
-    setSeed(nextSeed);
-    setScreen({ kind: "run", vault, run: createRun(vault, nextSeed) });
+  async function open(side: Side, leverage: number) {
+    if (screen.kind !== "run" || busy) return;
+    setBusy(true);
+    try {
+      const ctx = await liveOpen(screen.ctx, side, leverage);
+      setScreen({ ...screen, ctx });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function open(side: Side, leverage: number) {
-    if (screen.kind !== "run") return;
-    const next = openPosition(screen.run, side, leverage, price);
-    if (next !== screen.run) setScreen({ ...screen, run: next });
+  async function finish(call: () => Promise<SettleResult>, vault: Vault, ctx: RunView) {
+    const s = await call();
+    const extracted = s.status === "extracted";
+    const run: Run = {
+      ...toRun(vault, ctx),
+      status: extracted ? "extracted" : "locked",
+      equityAtEnd: s.equity / 1e9,
+      endReason: extracted ? "manual" : ctx.deadline <= Date.now() ? "time" : "liquidation",
+    };
+    const best = s.best / 1e9;
+    setScreen({ kind: "result", vault, run, cleared: s.cleared, best });
+    setProgress((p) => ({
+      best: { ...p.best, [vault.id]: Math.max(p.best[vault.id] ?? 0, best) },
+      cleared:
+        s.cleared && !p.cleared.includes(vault.id) ? [...p.cleared, vault.id] : p.cleared,
+    }));
+    refresh();
   }
 
-  function close() {
-    if (screen.kind !== "run") return;
-    const next = closePosition(screen.run, price);
-    if (next.status === "locked") finish(screen.vault, next);
-    else setScreen({ ...screen, run: next });
+  async function close() {
+    if (screen.kind !== "run" || busy) return;
+    setBusy(true);
+    const { vault, ctx } = screen;
+    try {
+      const next = await liveClose(ctx);
+      setScreen({ ...screen, ctx: next });
+      if (next.status === "locked") {
+        await finish(() => liveLockdown(next), vault, next);
+      }
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function extract() {
-    if (screen.kind !== "run") return;
-    finish(screen.vault, extractRun(screen.run, price));
+  async function extract() {
+    if (screen.kind !== "run" || busy) return;
+    setBusy(true);
+    try {
+      await finish(() => liveExtract(screen.ctx), screen.vault, screen.ctx);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function expire() {
-    if (screen.kind !== "run") return;
-    finish(screen.vault, lockdownRun(screen.run, "time"));
+  async function expire() {
+    if (screen.kind !== "run" || busy) return;
+    setBusy(true);
+    try {
+      await finish(() => liveLockdown(screen.ctx), screen.vault, screen.ctx);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  if (screen.kind === "map") {
-    return <MapScreen progress={progress} onPick={(vault) => setScreen({ kind: "door", vault })} />;
+  if (!me) {
+    return <main className="shell" />;
   }
 
-  if (screen.kind === "door") {
+  if (!me.signedIn) {
     return (
-      <DoorScreen
-        vault={screen.vault}
-        best={progress.best[screen.vault.id] ?? 0}
-        onEnter={() => start(screen.vault)}
-        onBack={() => setScreen({ kind: "map" })}
-      />
+      <>
+        <AuthScreen
+          onAuthed={async () => {
+            await refresh();
+            setScreen({ kind: "map" });
+          }}
+        />
+        {notice && <div className="notice">{notice}</div>}
+      </>
     );
   }
 
-  if (screen.kind === "run") {
-    return (
-      <RunScreen
-        key={`${screen.vault.id}-${seed}`}
+  let view: React.ReactNode = null;
+
+  if (screen.kind === "map") {
+    view = (
+      <MapScreen progress={progress} onPick={(vault) => setScreen({ kind: "door", vault })} />
+    );
+  } else if (screen.kind === "door") {
+    view = (
+      <DoorScreen
         vault={screen.vault}
-        run={screen.run}
-        price={price}
+        best={progress.best[screen.vault.id] ?? 0}
+        onEnter={() => enter(screen.vault)}
+        onBack={() => setScreen({ kind: "map" })}
+      />
+    );
+  } else if (screen.kind === "run") {
+    const run = toRun(screen.vault, screen.ctx);
+    view = (
+      <RunScreen
+        key={`${screen.vault.id}-${screen.ctx.nonce}`}
+        vault={screen.vault}
+        run={run}
+        price={price || screen.ctx.entryPrice}
         series={series}
         onOpen={open}
         onClose={close}
@@ -116,16 +282,23 @@ export default function Game() {
         onExit={() => setScreen({ kind: "map" })}
       />
     );
+  } else {
+    view = (
+      <ResultScreen
+        vault={screen.vault}
+        run={screen.run}
+        cleared={screen.cleared}
+        best={screen.best}
+        onRetry={() => enter(screen.vault)}
+        onMap={() => setScreen({ kind: "map" })}
+      />
+    );
   }
 
   return (
-    <ResultScreen
-      vault={screen.vault}
-      run={screen.run}
-      cleared={isCleared(screen.run)}
-      best={progress.best[screen.vault.id] ?? 0}
-      onRetry={() => start(screen.vault)}
-      onMap={() => setScreen({ kind: "map" })}
-    />
+    <>
+      {view}
+      {notice && <div className="notice">{notice}</div>}
+    </>
   );
 }

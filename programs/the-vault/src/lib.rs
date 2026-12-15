@@ -5,8 +5,10 @@
 //!   base   `start_run`             (entry fee -> house, run PDA created)
 //!   base   `delegate_run`          (ownership moves to the Delegation Program)
 //!   ER     `open_position` / `close_position`  (gasless, ~10ms, oracle-priced)
-//!   ER     `extract`               (bank the loot, commit + undelegate)
+//!   ER     `extract`               (bank the loot)
 //!   ER     `lockdown`              (clock expired or liquidated: loot is gone)
+//!   ER     `commit_run`            (commit + undelegate, separate ix: the ER
+//!                                   rejects state writes + magic CPI together)
 //!   base   `settle`                (house pays, progress is written, run closed)
 //!
 //! The whole run lives in the rollup. Solana only sees the extraction.
@@ -336,6 +338,25 @@ pub mod the_vault {
                 deadline: run.deadline,
             });
         }
+        Ok(())
+    }
+
+    /// ER. Commit the finished run and hand ownership back to the base layer.
+    /// Kept separate from `extract`/`lockdown`: the rollup rejects an
+    /// instruction that both mutates a non-magic account and CPIs into the
+    /// magic program (ExternalAccountDataModified).
+    /// Any signer may commit once the deadline passed, so an abandoned run is
+    /// never stuck delegated.
+    pub fn commit_run(ctx: Context<CommitRunCtx>, _nonce: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let run = &ctx.accounts.run;
+        require!(run.status != RunStatus::Open, VaultError::RunNotOpen);
+        require!(
+            ctx.accounts.payer.key() == run.session
+                || ctx.accounts.payer.key() == run.player
+                || now >= run.deadline,
+            VaultError::WrongSession
+        );
 
         MagicIntentBundleBuilder::new(
             ctx.accounts.payer.to_account_info(),
@@ -378,14 +399,6 @@ pub mod the_vault {
                 by_time,
             });
         }
-
-        MagicIntentBundleBuilder::new(
-            ctx.accounts.payer.to_account_info(),
-            ctx.accounts.magic_context.to_account_info(),
-            ctx.accounts.magic_program.to_account_info(),
-        )
-        .commit_and_undelegate(&[ctx.accounts.run.to_account_info()])
-        .build_and_invoke()?;
         Ok(())
     }
 
@@ -532,8 +545,7 @@ pub struct TradeCtx<'info> {
     pub feed: UncheckedAccount<'info>,
 }
 
-/// ER extract: the owner authorises, the session pays, the run is committed.
-#[commit]
+/// ER extract: the owner authorises, the session pays, the loot is banked.
 #[derive(Accounts)]
 #[instruction(nonce: u64)]
 pub struct ExtractCtx<'info> {
@@ -551,13 +563,27 @@ pub struct ExtractCtx<'info> {
     pub feed: UncheckedAccount<'info>,
 }
 
-/// ER lockdown: no wallet popup. The session can commit the dead run at any
-/// time; after `run.deadline` any signer can pay for the commit, so an
-/// abandoned run is not stuck delegated forever.
-#[commit]
+/// ER lockdown: no wallet popup. The session can mark the dead run at any
+/// time; after `run.deadline` any signer can, so an abandoned run still closes.
 #[derive(Accounts)]
 #[instruction(nonce: u64)]
 pub struct LockdownCtx<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [RUN_SEED, run.player.as_ref(), nonce.to_le_bytes().as_ref()],
+        bump = run.bump
+    )]
+    pub run: Box<Account<'info, Run>>,
+}
+
+/// ER commit: the `#[commit]` macro appends `magic_program` and
+/// `magic_context`. No state is written here besides the commit itself.
+#[commit]
+#[derive(Accounts)]
+#[instruction(nonce: u64)]
+pub struct CommitRunCtx<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
     #[account(
