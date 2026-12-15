@@ -49,7 +49,8 @@ curl -s https://<domain>/sw.js | head -3                   # service worker serv
 ```
 
 1. `GET /api/auth/me` → `{"signedIn":false}` before login.
-2. Open the app → auth screen → sign up with a real email + 8+ char password.
+2. Open the app (`/` is the landing) → `PLAY NOW` → auth screen → sign up with a
+   real email + 8+ char password.
    Expect: API 201, faucet transfer visible on the account, map shows `0.10 SOL` entry lines.
 3. Play The Till: ENTER (waits delegation) → LONG → CLOSE → EXTRACT.
    Expect RESULT screen with `EXTRACTED`, payout ≈ 0.01 SOL × equity/1000 (cap 1.10×),

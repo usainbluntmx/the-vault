@@ -1105,3 +1105,260 @@ button {
     margin-top: 8px;
   }
 }
+
+/* --------------------------------- landing -------------------------------- */
+
+.landing {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: calc(24px + env(safe-area-inset-top)) calc(22px + env(safe-area-inset-right))
+    calc(40px + env(safe-area-inset-bottom)) calc(22px + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 76px;
+}
+
+.l-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.l-nav-cta {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(198, 255, 61, 0.4);
+  background: rgba(198, 255, 61, 0.06);
+  color: var(--acid);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-decoration: none;
+}
+
+.l-hero {
+  padding-top: 12px;
+}
+
+.l-kicker {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+}
+
+.l-title {
+  margin-top: 20px;
+  font-size: clamp(42px, 8.2vw, 100px);
+  line-height: 0.94;
+  letter-spacing: -0.045em;
+  font-weight: 700;
+}
+
+.l-title span {
+  color: var(--acid);
+}
+
+.l-sub {
+  margin-top: 24px;
+  max-width: 30em;
+  font-size: clamp(16px, 2vw, 21px);
+  line-height: 1.35;
+  color: #b9c4d2;
+}
+
+.l-cta-row {
+  margin-top: 32px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.l-cta {
+  width: auto;
+  padding: 0 36px;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.l-note {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.l-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.l-step {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.l-step-n {
+  color: var(--acid);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+}
+
+.l-step-t {
+  margin-top: 10px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.l-step-d {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.l-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.l-section-head h2 {
+  font-size: clamp(22px, 3vw, 30px);
+  letter-spacing: -0.02em;
+}
+
+.l-section-head span {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+}
+
+.l-vault-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.l-vault {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 16px 4px;
+  border-top: 1px solid var(--line);
+}
+
+.l-vault:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.l-vault-n {
+  color: var(--acid);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+}
+
+.l-vault-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.l-vault-name {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.l-vault-rule {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.l-vault-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.l-vault-meta span:first-child {
+  color: var(--ink);
+}
+
+.l-tech-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.l-tech-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px 18px 20px;
+}
+
+.l-tech-k {
+  color: var(--acid);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+}
+
+.l-tech-item p {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.l-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.l-foot a {
+  color: var(--acid);
+  text-decoration: none;
+}
+
+@media (max-width: 760px) {
+  .landing {
+    gap: 52px;
+  }
+  .l-steps,
+  .l-tech-grid {
+    grid-template-columns: 1fr;
+  }
+  .l-vault {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .l-vault-name {
+    font-size: 18px;
+  }
+  .l-foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}

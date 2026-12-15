@@ -67,6 +67,9 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
 ```
 
 - `lib/vaults.ts` — the campaign table (ids, fees, caps, modifiers).
+- `app/page.tsx` — landing at `/` (hero, 3 steps, vault table from
+  `lib/vaults.ts`, tech strip). The game lives at `/play`; the manifest
+  `start_url` points there so an installed PWA boots straight into play.
 - `lib/program.ts` — PDAs, delegation status via the MagicBlock router, ER
   connection, tx helpers, Pyth Lazer price decode (`price i64 @73`, `exp i32 @89`,
   `publish_time i64 @93`). Feeds only publish inside the rollups: base reads are

@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "THE VAULT",
     short_name: "THE VAULT",
     description: "Every trade costs time. Extract before the vault closes.",
-    start_url: "/",
+    start_url: "/play",
     scope: "/",
     display: "standalone",
     display_override: ["standalone", "minimal-ui"],

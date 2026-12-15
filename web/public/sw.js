@@ -1,10 +1,11 @@
 // THE VAULT service worker.
 // Caches the app shell and static assets only. Same-origin GETs. It never
 // touches the chain: RPC, ER endpoints, price feeds and /api are not ours.
-const VERSION = "the-vault-v1";
+const VERSION = "the-vault-v2";
 const SHELL = "/";
 const PRECACHE = [
   SHELL,
+  "/play",
   "/manifest.webmanifest",
   "/icon.svg",
   "/icons/icon-192.png",
