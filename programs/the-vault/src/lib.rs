@@ -1,0 +1,597 @@
+//! THE VAULT — a solo extraction game on Solana + MagicBlock.
+//!
+//! Lifecycle:
+//!   base   `init_vault`            (once per campaign node)
+//!   base   `start_run`             (entry fee -> house, run PDA created)
+//!   base   `delegate_run`          (ownership moves to the Delegation Program)
+//!   ER     `open_position` / `close_position`  (gasless, ~10ms, oracle-priced)
+//!   ER     `extract`               (bank the loot, commit + undelegate)
+//!   ER     `lockdown`              (clock expired or liquidated: loot is gone)
+//!   base   `settle`                (house pays, progress is written, run closed)
+//!
+//! The whole run lives in the rollup. Solana only sees the extraction.
+
+pub mod constants;
+pub mod error;
+pub mod state;
+
+use anchor_lang::prelude::*;
+use anchor_lang::solana_program::program::invoke_signed;
+use anchor_lang::solana_program::system_instruction;
+use anchor_lang::system_program::{self, Transfer};
+use ephemeral_rollups_sdk::anchor::{commit, delegate, ephemeral};
+use ephemeral_rollups_sdk::cpi::DelegateConfig;
+use ephemeral_rollups_sdk::ephem::MagicIntentBundleBuilder;
+
+pub use constants::*;
+pub use error::*;
+pub use state::*;
+
+declare_id!("99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1");
+
+#[event]
+pub struct RunStarted {
+    pub run: Pubkey,
+    pub player: Pubkey,
+    pub vault: u8,
+    pub deadline: i64,
+    pub entry_fee: u64,
+}
+
+#[event]
+pub struct TradeOpened {
+    pub run: Pubkey,
+    pub side: i8,
+    pub leverage: u8,
+    pub price: u64,
+    pub deadline: i64,
+}
+
+#[event]
+pub struct TradeClosed {
+    pub run: Pubkey,
+    pub price: u64,
+    pub realized: i64,
+    pub deadline: i64,
+}
+
+#[event]
+pub struct Extracted {
+    pub run: Pubkey,
+    pub equity: i64,
+    pub deadline: i64,
+}
+
+#[event]
+pub struct Locked {
+    pub run: Pubkey,
+    pub by_time: bool,
+}
+
+#[event]
+pub struct Settled {
+    pub run: Pubkey,
+    pub player: Pubkey,
+    pub payout: u64,
+    pub equity: i64,
+    pub cleared: bool,
+}
+
+#[ephemeral]
+#[program]
+pub mod the_vault {
+    use super::*;
+
+    /// BASE. Create one campaign node. The parameters are data: the engine does
+    /// not change between vaults.
+    pub fn init_vault(ctx: Context<InitVault>, id: u8, params: VaultParams) -> Result<()> {
+        require!(id < MAX_VAULTS as u8, VaultError::BadVaultId);
+        require!(
+            params.duration_secs >= MIN_DURATION_SECS
+                && params.duration_secs <= MAX_DURATION_SECS,
+            VaultError::InvalidParam
+        );
+        require!(
+            params.trade_cost_secs >= 1 && params.trade_cost_secs < params.duration_secs,
+            VaultError::InvalidParam
+        );
+        require!(
+            (0..=2).contains(&params.hold_drain_secs),
+            VaultError::InvalidParam
+        );
+        require!(
+            params.max_leverage >= 1 && params.max_leverage <= MAX_LEVERAGE,
+            VaultError::InvalidLeverage
+        );
+        require!(params.start_bankroll > 0, VaultError::InvalidParam);
+        require!(
+            params.entry_fee > 0 && params.entry_fee <= MAX_ENTRY_FEE,
+            VaultError::InvalidParam
+        );
+        require!(
+            params.payout_cap_bps >= 10_000 && params.payout_cap_bps <= MAX_PAYOUT_CAP_BPS,
+            VaultError::InvalidParam
+        );
+        require!(
+            params.clear_bps >= MIN_CLEAR_BPS && params.clear_bps <= MAX_CLEAR_BPS,
+            VaultError::InvalidParam
+        );
+
+        let vault = &mut ctx.accounts.vault;
+        vault.authority = ctx.accounts.authority.key();
+        vault.id = id;
+        vault.feed = params.feed;
+        vault.duration_secs = params.duration_secs;
+        vault.trade_cost_secs = params.trade_cost_secs;
+        vault.hold_drain_secs = params.hold_drain_secs;
+        vault.max_leverage = params.max_leverage;
+        vault.modifiers = params.modifiers;
+        vault.start_bankroll = params.start_bankroll;
+        vault.entry_fee = params.entry_fee;
+        vault.payout_cap_bps = params.payout_cap_bps;
+        vault.clear_bps = params.clear_bps;
+        vault.bump = ctx.bumps.vault;
+        Ok(())
+    }
+
+    /// BASE. Pay the entry, fund the session key, and open a run. The clock
+    /// starts now; the first order is what starts pulling it down.
+    pub fn start_run(ctx: Context<StartRun>, vault_id: u8, _nonce: u64) -> Result<()> {
+        let vault = &ctx.accounts.vault;
+        require!(vault.id == vault_id, VaultError::BadVaultId);
+        require_keys_neq!(
+            ctx.accounts.player.key(),
+            ctx.accounts.session.key(),
+            VaultError::InvalidParam
+        );
+
+        // The session pays the (zero) ER fees. It never receives the payout.
+        system_program::transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                Transfer {
+                    from: ctx.accounts.player.to_account_info(),
+                    to: ctx.accounts.session.to_account_info(),
+                },
+            ),
+            SESSION_FUNDING,
+        )?;
+
+        // The entry sits in the house until settle: losing runs keep it,
+        // winning runs are topped up from it.
+        system_program::transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                Transfer {
+                    from: ctx.accounts.player.to_account_info(),
+                    to: ctx.accounts.house.to_account_info(),
+                },
+            ),
+            vault.entry_fee,
+        )?;
+
+        let now = Clock::get()?.unix_timestamp;
+        let run = &mut ctx.accounts.run;
+        run.player = ctx.accounts.player.key();
+        run.vault = ctx.accounts.vault.key();
+        run.session = ctx.accounts.session.key();
+        run.feed = vault.feed;
+        run.start_ts = now;
+        run.deadline = now
+            .checked_add(vault.duration_secs)
+            .ok_or(VaultError::MathOverflow)?;
+        run.entry_ts = 0;
+        run.bankroll = vault.start_bankroll;
+        run.entry_fee = vault.entry_fee;
+        run.realized = 0;
+        run.notional = 0;
+        run.entry_price = 0;
+        run.equity_at_end = 0;
+        run.trade_cost_secs = vault.trade_cost_secs;
+        run.hold_drain_secs = vault.hold_drain_secs;
+        run.max_leverage = vault.max_leverage;
+        run.modifiers = vault.modifiers;
+        run.side = 0;
+        run.status = RunStatus::Open;
+        run.trades = 0;
+        run.vault_id = vault.id;
+        run.payout_cap_bps = vault.payout_cap_bps;
+        run.clear_bps = vault.clear_bps;
+        run.bump = ctx.bumps.run;
+
+        emit!(RunStarted {
+            run: run.key(),
+            player: run.player,
+            vault: vault.id,
+            deadline: run.deadline,
+            entry_fee: vault.entry_fee,
+        });
+        Ok(())
+    }
+
+    /// BASE. Delegate the run to the ER. After this, every game instruction is
+    /// sent to the rollup endpoint the router returns.
+    pub fn delegate_run(ctx: Context<DelegateRun>, nonce: u64) -> Result<()> {
+        let payer_key = ctx.accounts.payer.key();
+        ctx.accounts.delegate_run(
+            &ctx.accounts.payer,
+            &[RUN_SEED, payer_key.as_ref(), nonce.to_le_bytes().as_ref()],
+            DelegateConfig {
+                validator: ctx.remaining_accounts.first().map(|acc| acc.key()),
+                ..Default::default()
+            },
+        )?;
+        Ok(())
+    }
+
+    /// ER. Open a long (1) or a short (-1). One position at a time, and the
+    /// order burns clock before it lands.
+    pub fn open_position(
+        ctx: Context<TradeCtx>,
+        _nonce: u64,
+        side: i8,
+        leverage: u8,
+    ) -> Result<()> {
+        require!(side == 1 || side == -1, VaultError::InvalidSide);
+
+        let now = Clock::get()?.unix_timestamp;
+        let price = read_price(&ctx.accounts.feed, &ctx.accounts.run.feed, now)?;
+        let run = &mut ctx.accounts.run;
+
+        require!(run.status == RunStatus::Open, VaultError::RunNotOpen);
+        require!(now < run.deadline, VaultError::Locked);
+        require!(
+            leverage >= 1 && leverage <= run.max_leverage,
+            VaultError::InvalidLeverage
+        );
+        require!(run.side == 0, VaultError::PositionOpen);
+
+        let equity = run.equity_now();
+        require!(equity > 0, VaultError::RunNotOpen);
+        let notional = equity
+            .checked_mul(leverage as i128)
+            .ok_or(VaultError::MathOverflow)?;
+        require!(notional <= u64::MAX as i128, VaultError::MathOverflow);
+
+        run.side = side;
+        run.notional = notional as u64;
+        run.entry_price = price;
+        run.entry_ts = now;
+        run.trades = run.trades.saturating_add(1);
+        let cost = run.trade_cost_secs;
+        run.burn(cost)?;
+
+        emit!(TradeOpened {
+            run: run.key(),
+            side,
+            leverage,
+            price,
+            deadline: run.deadline,
+        });
+        Ok(())
+    }
+
+    /// ER. Close the open position and realise the PnL. Closing also burns
+    /// clock; a leaky vault burns more the longer you held.
+    pub fn close_position(ctx: Context<TradeCtx>, _nonce: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let price = read_price(&ctx.accounts.feed, &ctx.accounts.run.feed, now)?;
+        let run = &mut ctx.accounts.run;
+
+        require!(run.status == RunStatus::Open, VaultError::RunNotOpen);
+        require!(now < run.deadline, VaultError::Locked);
+        require!(run.side != 0, VaultError::NoPosition);
+
+        let held = now.saturating_sub(run.entry_ts).max(0);
+        run.close_at(price)?;
+        run.trades = run.trades.saturating_add(1);
+        let cost = run.trade_cost_secs;
+        run.burn(cost)?;
+        if run.modifiers & M_HOLD_DRAIN != 0 {
+            let drain = held
+                .checked_mul(run.hold_drain_secs)
+                .ok_or(VaultError::MathOverflow)?;
+            run.burn(drain)?;
+        }
+
+        // A liquidation ends the run; the client still has to commit it.
+        if run.equity_now() <= 0 {
+            run.status = RunStatus::Locked;
+            run.equity_at_end = 0;
+        }
+
+        emit!(TradeClosed {
+            run: run.key(),
+            price,
+            realized: run.realized,
+            deadline: run.deadline,
+        });
+        Ok(())
+    }
+
+    /// ER. Bank the loot and hand the run back to Solana. Only the owner can
+    /// extract; the session pays the fee but cannot touch the payout.
+    pub fn extract(ctx: Context<ExtractCtx>, _nonce: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        {
+            let run = &mut ctx.accounts.run;
+            require!(run.status == RunStatus::Open, VaultError::RunNotOpen);
+            require!(now < run.deadline, VaultError::Locked);
+
+            if run.side != 0 {
+                let price = read_price(&ctx.accounts.feed, &run.feed, now)?;
+                run.close_at(price)?;
+            }
+            let equity = run.equity_now();
+            run.equity_at_end = equity.min(i64::MAX as i128) as i64;
+            run.status = if equity > 0 {
+                RunStatus::Extracted
+            } else {
+                RunStatus::Locked
+            };
+
+            emit!(Extracted {
+                run: run.key(),
+                equity: run.equity_at_end,
+                deadline: run.deadline,
+            });
+        }
+
+        MagicIntentBundleBuilder::new(
+            ctx.accounts.payer.to_account_info(),
+            ctx.accounts.magic_context.to_account_info(),
+            ctx.accounts.magic_program.to_account_info(),
+        )
+        .commit_and_undelegate(&[ctx.accounts.run.to_account_info()])
+        .build_and_invoke()?;
+        Ok(())
+    }
+
+    /// ER. The clock expired (or the position was liquidated): the unextracted
+    /// loot is gone. The session key can commit it at any time; once the clock
+    /// has expired anyone can, so an abandoned run still closes.
+    pub fn lockdown(ctx: Context<LockdownCtx>, _nonce: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        {
+            let run = &mut ctx.accounts.run;
+            require!(
+                run.status != RunStatus::Extracted,
+                VaultError::AlreadySettled
+            );
+
+            let by_time = now >= run.deadline;
+            let broke = run.equity_now() <= 0;
+            require!(by_time || broke, VaultError::RunNotOpen);
+            require!(
+                by_time || ctx.accounts.payer.key() == run.session,
+                VaultError::WrongSession
+            );
+
+            run.status = RunStatus::Locked;
+            run.equity_at_end = 0;
+            run.side = 0;
+            run.notional = 0;
+            run.entry_price = 0;
+
+            emit!(Locked {
+                run: run.key(),
+                by_time,
+            });
+        }
+
+        MagicIntentBundleBuilder::new(
+            ctx.accounts.payer.to_account_info(),
+            ctx.accounts.magic_context.to_account_info(),
+            ctx.accounts.magic_program.to_account_info(),
+        )
+        .commit_and_undelegate(&[ctx.accounts.run.to_account_info()])
+        .build_and_invoke()?;
+        Ok(())
+    }
+
+    /// BASE. Pay the extraction and record progress. The run account is closed
+    /// here, so a run can only settle once.
+    pub fn settle(ctx: Context<Settle>, _nonce: u64) -> Result<()> {
+        let run = &ctx.accounts.run;
+        require!(run.status != RunStatus::Open, VaultError::RunNotOpen);
+
+        let payout: u64 = if run.status == RunStatus::Extracted && run.equity_at_end > 0 {
+            let raw = (run.entry_fee as u128)
+                .checked_mul(run.equity_at_end as u128)
+                .ok_or(VaultError::MathOverflow)?
+                / (run.bankroll as u128);
+            let cap = (run.entry_fee as u128)
+                .checked_mul(run.payout_cap_bps as u128)
+                .ok_or(VaultError::MathOverflow)?
+                / 10_000;
+            raw.min(cap) as u64
+        } else {
+            0
+        };
+
+        if payout > 0 {
+            require!(
+                ctx.accounts.house.lamports() >= payout,
+                VaultError::HouseUnderfunded
+            );
+            let ix = system_instruction::transfer(
+                &ctx.accounts.house.key(),
+                ctx.accounts.player.key,
+                payout,
+            );
+            invoke_signed(
+                &ix,
+                &[
+                    ctx.accounts.house.to_account_info(),
+                    ctx.accounts.player.to_account_info(),
+                    ctx.accounts.system_program.to_account_info(),
+                ],
+                &[&[HOUSE_SEED, &[ctx.bumps.house]]],
+            )?;
+        }
+
+        let cleared = run.status == RunStatus::Extracted
+            && (run.equity_at_end as u128) * 10_000
+                >= (run.bankroll as u128) * (run.clear_bps as u128);
+
+        let progress = &mut ctx.accounts.progress;
+        if progress.player == Pubkey::default() {
+            progress.player = run.player;
+            progress.bump = ctx.bumps.progress;
+        }
+        progress.runs = progress.runs.saturating_add(1);
+        let idx = run.vault_id as usize;
+        if idx < MAX_VAULTS {
+            if cleared {
+                progress.cleared |= 1u16 << idx;
+            }
+            if run.equity_at_end > 0 && run.equity_at_end as u64 > progress.best[idx] {
+                progress.best[idx] = run.equity_at_end as u64;
+            }
+        }
+
+        emit!(Settled {
+            run: ctx.accounts.run.key(),
+            player: run.player,
+            payout,
+            equity: run.equity_at_end,
+            cleared,
+        });
+        Ok(())
+    }
+}
+
+/* ------------------------------------------------------------------ contexts */
+
+#[derive(Accounts)]
+#[instruction(id: u8)]
+pub struct InitVault<'info> {
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    #[account(
+        init,
+        payer = authority,
+        space = VAULT_SPACE,
+        seeds = [VAULT_SEED, &[id]],
+        bump
+    )]
+    pub vault: Box<Account<'info, VaultConfig>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(vault_id: u8, nonce: u64)]
+pub struct StartRun<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    #[account(seeds = [VAULT_SEED, &[vault_id]], bump = vault.bump)]
+    pub vault: Box<Account<'info, VaultConfig>>,
+    #[account(
+        init,
+        payer = player,
+        space = RUN_SPACE,
+        seeds = [RUN_SEED, player.key().as_ref(), nonce.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub run: Box<Account<'info, Run>>,
+    /// CHECK: session keypair, funded here and used as the ER fee payer
+    #[account(mut)]
+    pub session: UncheckedAccount<'info>,
+    /// CHECK: house PDA that holds entries and pays winners
+    #[account(mut, seeds = [HOUSE_SEED], bump)]
+    pub house: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+/// BASE. `#[delegate]` injects buffer/record/metadata and the delegation
+/// program, and generates `delegate_run`.
+#[delegate]
+#[derive(Accounts)]
+pub struct DelegateRun<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    /// CHECK: the run PDA, delegated in place
+    #[account(mut, del)]
+    pub run: UncheckedAccount<'info>,
+}
+
+/// Shared ER trading context. `session` is deliberately NOT writable: it is a
+/// base-layer keypair and the ER rejects writable non-delegated accounts.
+#[derive(Accounts)]
+#[instruction(nonce: u64)]
+pub struct TradeCtx<'info> {
+    pub session: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [RUN_SEED, run.player.as_ref(), nonce.to_le_bytes().as_ref()],
+        bump = run.bump,
+        constraint = session.key() == run.session @ VaultError::WrongSession
+    )]
+    pub run: Box<Account<'info, Run>>,
+    /// CHECK: price feed, address-checked inside `read_price`
+    pub feed: UncheckedAccount<'info>,
+}
+
+/// ER extract: the owner authorises, the session pays, the run is committed.
+#[commit]
+#[derive(Accounts)]
+#[instruction(nonce: u64)]
+pub struct ExtractCtx<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    pub player: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [RUN_SEED, player.key().as_ref(), nonce.to_le_bytes().as_ref()],
+        bump = run.bump,
+        has_one = player @ VaultError::NotOwner
+    )]
+    pub run: Box<Account<'info, Run>>,
+    /// CHECK: price feed, address-checked inside `read_price`
+    pub feed: UncheckedAccount<'info>,
+}
+
+/// ER lockdown: no wallet popup. The session can commit the dead run at any
+/// time; after `run.deadline` any signer can pay for the commit, so an
+/// abandoned run is not stuck delegated forever.
+#[commit]
+#[derive(Accounts)]
+#[instruction(nonce: u64)]
+pub struct LockdownCtx<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [RUN_SEED, run.player.as_ref(), nonce.to_le_bytes().as_ref()],
+        bump = run.bump
+    )]
+    pub run: Box<Account<'info, Run>>,
+}
+
+/// BASE settlement. `close = player` makes the run single-use.
+#[derive(Accounts)]
+#[instruction(nonce: u64)]
+pub struct Settle<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [RUN_SEED, player.key().as_ref(), nonce.to_le_bytes().as_ref()],
+        bump = run.bump,
+        has_one = player @ VaultError::NotOwner,
+        close = player
+    )]
+    pub run: Box<Account<'info, Run>>,
+    /// CHECK: house PDA, signed by seeds
+    #[account(mut, seeds = [HOUSE_SEED], bump)]
+    pub house: UncheckedAccount<'info>,
+    #[account(
+        init_if_needed,
+        payer = player,
+        space = PROGRESS_SPACE,
+        seeds = [PROGRESS_SEED, player.key().as_ref()],
+        bump
+    )]
+    pub progress: Box<Account<'info, PlayerProgress>>,
+    pub system_program: Program<'info, System>,
+}

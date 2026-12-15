@@ -1,0 +1,169 @@
+/**
+ * Paridad entre el mock del cliente y la matemática del programa.
+ * Los vectores son los mismos de `programs/the-vault/src/state.rs` y
+ * `programs/the-vault/tests/flow.rs`, escalados de 1e9 a créditos.
+ *
+ *   node --test lib/__tests__/parity.test.ts   (o `npm test`)
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  BANKROLL,
+  bestMultiplier,
+  closePosition,
+  createRun,
+  equityOf,
+  extractRun,
+  isCleared,
+  openPosition,
+  outcomeOf,
+  pnlOf,
+  type Run,
+} from "../game.ts";
+import {
+  leverageOptions,
+  MOD_HIDDEN_LOOT,
+  MOD_HOLD_DRAIN,
+  modifiersOf,
+  VAULTS,
+} from "../vaults.ts";
+import { clearsVault, payoutLamports } from "../settle-math.ts";
+
+function runOf(vaultId: number, overrides: Partial<Run> = {}): Run {
+  return { ...createRun(VAULTS[vaultId], 0), ...overrides };
+}
+
+test("the vault table mirrors the on-chain VaultConfig seed", () => {
+  const expected = [
+    { id: 0, duration: 60, cost: 5, leverage: 1, entryLamports: 10_000_000, capBps: 11_000, clearBps: 10_000, modifiers: 0 },
+    { id: 1, duration: 45, cost: 10, leverage: 3, entryLamports: 10_000_000, capBps: 15_000, clearBps: 10_500, modifiers: 0 },
+    { id: 2, duration: 75, cost: 6, leverage: 5, entryLamports: 10_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HIDDEN_LOOT },
+    { id: 3, duration: 60, cost: 5, leverage: 5, entryLamports: 20_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HOLD_DRAIN },
+    { id: 4, duration: 45, cost: 8, leverage: 10, entryLamports: 20_000_000, capBps: 30_000, clearBps: 11_000, modifiers: MOD_HIDDEN_LOOT | MOD_HOLD_DRAIN },
+  ];
+
+  assert.equal(VAULTS.filter((v) => !v.locked).length, 5, "five playable vaults");
+  assert.equal(VAULTS.filter((v) => v.locked).length, 2, "two locked teasers");
+
+  for (const e of expected) {
+    const v = VAULTS[e.id];
+    assert.equal(v.duration, e.duration, `vault ${e.id} duration`);
+    assert.equal(v.cost, e.cost, `vault ${e.id} trade cost`);
+    assert.equal(v.leverage, e.leverage, `vault ${e.id} max leverage`);
+    assert.equal(v.entryLamports, e.entryLamports, `vault ${e.id} entry lamports`);
+    assert.equal(v.entry, e.entryLamports / 1_000_000_000, `vault ${e.id} entry SOL is derived from lamports`);
+    assert.equal(v.capBps, e.capBps, `vault ${e.id} payout cap bps`);
+    assert.equal(v.clearBps, e.clearBps, `vault ${e.id} clear bps`);
+    assert.equal(modifiersOf(v), e.modifiers, `vault ${e.id} modifier bits`);
+  }
+});
+
+test("leverage chips never exceed the vault max", () => {
+  for (const v of VAULTS.filter((x) => !x.locked)) {
+    const options = leverageOptions(v);
+    assert.ok(options.length > 0, `vault ${v.id} has options`);
+    for (const option of options) assert.ok(option <= v.leverage, `vault ${v.id} option ${option}`);
+    assert.equal(Math.max(...options), v.leverage, `vault ${v.id} top chip is the max`);
+  }
+});
+
+test("pnl is symmetric (Rust: pnl_is_symmetric)", () => {
+  // 1 credit notional at 100, price 110 => +0.1 credit (Rust: 1e9 notional => 1e8).
+  const long = runOf(0, { side: 1, notional: 1, entryPrice: 100 });
+  assert.equal(pnlOf(long, 110), 0.1);
+  assert.equal(pnlOf({ ...long, side: -1 }, 110), -0.1);
+});
+
+test("close marks a 10% gain (Rust: close_marks_a_ten_percent_gain)", () => {
+  const next = closePosition(
+    runOf(0, { side: 1, notional: 2000, entryPrice: 100, entryAt: 0 }),
+    105,
+    1000,
+  );
+  assert.equal(next.realized, 100);
+  assert.equal(equityOf(next, 105), 1100);
+  assert.equal(next.side, 0);
+  assert.equal(next.deadline, 60_000 - 5_000, "closing burns one order");
+});
+
+test("close clamps losses to the bankroll (Rust: close_clamps_losses_to_the_bankroll)", () => {
+  const next = closePosition(
+    runOf(0, { side: 1, notional: 10_000, entryPrice: 100, entryAt: 0 }),
+    1,
+    1000,
+  );
+  assert.equal(next.realized, -BANKROLL);
+  assert.equal(equityOf(next, 1), 0);
+  assert.equal(next.status, "locked");
+  assert.equal(next.equityAtEnd, 0);
+});
+
+test("equity floors at zero (Rust: equity_floors_at_zero)", () => {
+  assert.equal(equityOf(runOf(0, { realized: -1500 }), 100), 0);
+});
+
+test("every order burns the clock (Rust: burn_pulls_the_deadline_closer)", () => {
+  const opened = openPosition(runOf(0), 1, 1, 100, 0);
+  assert.equal(opened.deadline, 60_000 - 5_000);
+  assert.equal(opened.trades, 1);
+  assert.equal(opened.notional, BANKROLL);
+});
+
+test("extract does not burn clock and the payout is capped", () => {
+  const opened = openPosition(runOf(0), 1, 2, 100, 0);
+  const extracted = extractRun(opened, 120); // 2x notional, +20% => equity 1400
+  assert.equal(extracted.status, "extracted");
+  assert.equal(extracted.equityAtEnd, 1400);
+  assert.equal(extracted.deadline, opened.deadline, "manual extract is free");
+
+  const outcome = outcomeOf(extracted, VAULTS[0]);
+  assert.ok(Math.abs(outcome.multiplier - 1.1) < 1e-12, "capped at capBps / 10_000");
+  assert.ok(Math.abs(outcome.payout - 0.011) < 1e-12);
+});
+
+test("isCleared follows clear_bps exactly", () => {
+  const vault = VAULTS[1]; // clear 1.05x
+  const at = (equity: number) => isCleared({ ...runOf(1), status: "extracted", equityAtEnd: equity });
+  assert.equal(at(1040), false);
+  assert.equal(at(1050), true, "equality clears");
+  assert.equal(at(1060), true);
+  assert.equal(isCleared(runOf(1, { status: "locked", equityAtEnd: 1200 })), false);
+});
+
+test("best is stored as equity and displayed as a multiplier", () => {
+  assert.equal(bestMultiplier(1120), 1.12);
+  assert.equal(bestMultiplier(BANKROLL), 1);
+});
+
+test("progress persists equity (not the multiplier) and the cleared flag", async () => {
+  const store = new Map<string, string>();
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    },
+  };
+  const progress = await import("../progress.ts");
+  const saved = progress.saveResult(1, 1060, true);
+  assert.equal(saved.best[1], 1060);
+  assert.deepEqual(saved.cleared, [1]);
+  const loaded = progress.loadProgress();
+  assert.equal(loaded.best[1], 1060);
+  assert.deepEqual(loaded.cleared, [1]);
+});
+
+test("settle math matches the Rust flow vectors", () => {
+  const entry = 10_000_000n;
+  const bankroll = 1_000_000_000_000n; // 1000 credits * FIXED
+
+  // flow.rs: settle_above_clear_pays_the_cap_and_marks_progress (1200 credits -> capped 1.10x)
+  assert.equal(payoutLamports(entry, 1_200_000_000_000n, bankroll, 11_000), 11_000_000n);
+  // flow.rs: settle_below_clear_pays_but_does_not_mark (1040 credits -> 1.04x raw)
+  assert.equal(payoutLamports(entry, 1_040_000_000_000n, bankroll, 11_000), 10_400_000n);
+  // flow.rs: settle_a_locked_run_pays_nothing
+  assert.equal(payoutLamports(entry, 0n, bankroll, 11_000), 0n);
+  // clear_bps 10500: 1.04x no, 1.06x yes
+  assert.equal(clearsVault(1_040_000_000_000n, bankroll, 10_500), false);
+  assert.equal(clearsVault(1_060_000_000_000n, bankroll, 10_500), true);
+});

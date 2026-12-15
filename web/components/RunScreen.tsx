@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Chart from "./Chart";
+import {
+  BANKROLL,
+  equityOf,
+  formatCredits,
+  formatSol,
+  timeLeftOf,
+  type Run,
+  type Side,
+} from "@/lib/game";
+import { leverageOptions, type Vault } from "@/lib/vaults";
+
+type Props = {
+  vault: Vault;
+  run: Run;
+  price: number;
+  series: number[];
+  onOpen: (side: Side, leverage: number) => void;
+  onClose: () => void;
+  onExtract: () => void;
+  onExpire: () => void;
+  onExit: () => void;
+};
+
+function useNow(ms: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return now;
+}
+
+export default function RunScreen({
+  vault,
+  run,
+  price,
+  series,
+  onOpen,
+  onClose,
+  onExtract,
+  onExpire,
+  onExit,
+}: Props) {
+  const now = useNow(100);
+  const fired = useRef(false);
+  const options = leverageOptions(vault);
+  const [leverage, setLeverage] = useState(options[0]);
+
+  const left = timeLeftOf(run, now);
+  const pct = Math.max(0, Math.min(1, left / run.totalMs));
+  const equity = equityOf(run, price);
+  const open = run.side !== 0;
+  const hidden = Boolean(vault.hiddenLoot);
+  const multiplier = Math.min(equity / BANKROLL, vault.capBps / 10_000);
+  const payout = vault.entry * multiplier;
+
+  useEffect(() => {
+    if (left <= 0 && run.status === "open" && !fired.current) {
+      fired.current = true;
+      onExpire();
+    }
+  }, [left, run.status, onExpire]);
+
+  const locked = left <= 0 || run.status !== "open";
+
+  return (
+    <main className="run">
+      <header className="run-top">
+        <button type="button" className="back" onClick={onExit} aria-label="Leave the vault">
+          ←
+        </button>
+        <div className="run-title">
+          <span className="vm-name">{vault.name}</span>
+          <span className="vm-asset mono">{vault.asset}</span>
+        </div>
+        <div className="run-clock mono" data-danger={pct < 0.25 || undefined}>
+          {Math.ceil(left / 1000)}s
+        </div>
+      </header>
+
+      <Chart series={series} entry={open ? run.entryPrice : 0} side={run.side} />
+
+      <section className="readout">
+        <div className="loot">
+          <span className="k">LOOT</span>
+          <span className={`v mono ${hidden ? "hidden" : ""}`}>
+            {hidden ? "???" : formatCredits(equity)}
+          </span>
+        </div>
+        <div className="readout-right">
+          <span className="price mono">{price.toFixed(2)}</span>
+          <span className="burn mono">−{vault.cost}s / order</span>
+        </div>
+      </section>
+
+      <div className="clockbar" data-danger={pct < 0.25 || undefined}>
+        <i key={run.trades} style={{ width: `${pct * 100}%` }} />
+      </div>
+
+      <section className="pad">
+        {open ? (
+          <div className="position">
+            <div className="position-copy">
+              <span className={`side ${run.side === 1 ? "long" : "short"}`}>
+                {run.side === 1 ? "LONG" : "SHORT"}
+              </span>
+              <span className="mono pos-meta">
+                {Math.round(run.notional / run.bankroll)}× @ {run.entryPrice.toFixed(2)}
+              </span>
+            </div>
+            <button type="button" className="close" onClick={onClose} disabled={locked}>
+              CLOSE
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="lev" role="group" aria-label="Leverage">
+              {options.map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  className={`chip ${x === leverage ? "on" : ""}`}
+                  onClick={() => setLeverage(x)}
+                >
+                  {x}×
+                </button>
+              ))}
+            </div>
+            <div className="sides">
+              <button
+                type="button"
+                className="side-btn long"
+                onClick={() => onOpen(1, leverage)}
+                disabled={locked}
+              >
+                LONG
+              </button>
+              <button
+                type="button"
+                className="side-btn short"
+                onClick={() => onOpen(-1, leverage)}
+                disabled={locked}
+              >
+                SHORT
+              </button>
+            </div>
+          </>
+        )}
+
+        <button type="button" className="extract" onClick={onExtract} disabled={locked}>
+          <span>EXTRACT</span>
+          <span className="mono pay">{hidden ? "???" : formatSol(payout)}</span>
+        </button>
+      </section>
+    </main>
+  );
+}

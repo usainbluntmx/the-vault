@@ -1,0 +1,164 @@
+import type { Vault } from "./vaults";
+
+export type Side = 1 | -1;
+export type RunStatus = "open" | "extracted" | "locked";
+export type EndReason = "time" | "liquidation" | "manual";
+
+export type Run = {
+  vaultId: number;
+  status: RunStatus;
+  bankroll: number;
+  realized: number;
+  side: 0 | Side;
+  notional: number;
+  entryPrice: number;
+  entryAt: number;
+  deadline: number;
+  totalMs: number;
+  costMs: number;
+  drain: number;
+  /** Payout cap in bps of the bankroll (11000 = 1.10x), same unit as on-chain. */
+  capBps: number;
+  clearBps: number;
+  trades: number;
+  equityAtEnd: number;
+  endReason?: EndReason;
+};
+
+export type Outcome = {
+  status: "extracted" | "locked";
+  equity: number;
+  multiplier: number;
+  payout: number;
+  reason: EndReason;
+};
+
+export const BANKROLL = 1000;
+
+export function createRun(vault: Vault, now = Date.now()): Run {
+  const totalMs = vault.duration * 1000;
+  return {
+    vaultId: vault.id,
+    status: "open",
+    bankroll: BANKROLL,
+    realized: 0,
+    side: 0,
+    notional: 0,
+    entryPrice: 0,
+    entryAt: 0,
+    deadline: now + totalMs,
+    totalMs,
+    costMs: vault.cost * 1000,
+    drain: vault.holdDrain ? 1 : 0,
+    capBps: vault.capBps,
+    clearBps: vault.clearBps,
+    trades: 0,
+    equityAtEnd: 0,
+  };
+}
+
+export function pnlOf(run: Run, price: number): number {
+  if (run.side === 0 || run.entryPrice <= 0) return 0;
+  return (run.notional * (price - run.entryPrice) * run.side) / run.entryPrice;
+}
+
+export function equityOf(run: Run, price: number): number {
+  return Math.max(0, run.bankroll + run.realized + pnlOf(run, price));
+}
+
+export function timeLeftOf(run: Run, now = Date.now()): number {
+  return Math.max(0, run.deadline - now);
+}
+
+export function openPosition(
+  run: Run,
+  side: Side,
+  leverage: number,
+  price: number,
+  now = Date.now(),
+): Run {
+  if (run.status !== "open" || run.side !== 0 || run.deadline <= now) return run;
+  const notional = equityOf(run, price) * leverage;
+  return {
+    ...run,
+    side,
+    notional,
+    entryPrice: price,
+    entryAt: now,
+    trades: run.trades + 1,
+    deadline: run.deadline - run.costMs,
+  };
+}
+
+export function closePosition(run: Run, price: number, now = Date.now()): Run {
+  if (run.status !== "open" || run.side === 0) return run;
+  const heldMs = Math.max(0, now - run.entryAt);
+  const realized = Math.max(-run.bankroll, run.realized + pnlOf(run, price));
+  const next: Run = {
+    ...run,
+    realized,
+    side: 0,
+    notional: 0,
+    entryPrice: 0,
+    trades: run.trades + 1,
+    deadline: run.deadline - run.costMs - heldMs * run.drain,
+  };
+  if (equityOf(next, price) <= 0) {
+    return { ...next, status: "locked", equityAtEnd: 0, endReason: "liquidation" };
+  }
+  return next;
+}
+
+/** Auto-close and bank. Matches the program: the auto-close does not burn clock. */
+export function extractRun(run: Run, price: number): Run {
+  if (run.status !== "open") return run;
+  const realized =
+    run.side === 0
+      ? run.realized
+      : Math.max(-run.bankroll, run.realized + pnlOf(run, price));
+  const next: Run = { ...run, realized, side: 0, notional: 0, entryPrice: 0 };
+  const equity = equityOf(next, price);
+  return {
+    ...next,
+    equityAtEnd: equity,
+    status: equity > 0 ? "extracted" : "locked",
+    endReason: equity > 0 ? "manual" : "liquidation",
+  };
+}
+
+export function lockdownRun(run: Run, reason: EndReason): Run {
+  return { ...run, status: "locked", equityAtEnd: 0, endReason: reason, side: 0, notional: 0 };
+}
+
+export function outcomeOf(run: Run, vault: Vault): Outcome {
+  const equity = run.status === "extracted" ? run.equityAtEnd : 0;
+  const multiplier = Math.min(equity / run.bankroll, run.capBps / 10_000);
+  return {
+    status: run.status === "extracted" ? "extracted" : "locked",
+    equity,
+    multiplier: Number.isFinite(multiplier) ? multiplier : 0,
+    payout: Number.isFinite(multiplier) ? vault.entry * multiplier : 0,
+    reason: run.endReason ?? "manual",
+  };
+}
+
+/** Multiplier shown on the map and result screens: best equity / starting bankroll. */
+export function bestMultiplier(bestEquity: number): number {
+  return bestEquity / BANKROLL;
+}
+
+export function isCleared(run: Run): boolean {
+  return (
+    run.status === "extracted" &&
+    run.equityAtEnd > 0 &&
+    run.equityAtEnd * 10_000 >= run.bankroll * run.clearBps
+  );
+}
+
+export function formatCredits(n: number): string {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(n);
+}
+
+export function formatSol(n: number): string {
+  return `${n.toFixed(4)} SOL`;
+}

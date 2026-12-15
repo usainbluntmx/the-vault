@@ -1,0 +1,1447 @@
+{
+  "address": "99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1",
+  "metadata": {
+    "name": "the_vault",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "THE VAULT — a solo extraction game on Solana + MagicBlock"
+  },
+  "instructions": [
+    {
+      "name": "close_position",
+      "docs": [
+        "ER. Close the open position and realise the PnL. Closing also burns",
+        "clock; a leaky vault burns more the longer you held."
+      ],
+      "discriminator": [
+        123,
+        134,
+        81,
+        0,
+        49,
+        68,
+        98,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "signer": true
+        },
+        {
+          "name": "run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "run.player",
+                "account": "Run"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed"
+        }
+      ],
+      "args": [
+        {
+          "name": "_nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "delegate_run",
+      "docs": [
+        "BASE. Delegate the run to the ER. After this, every game instruction is",
+        "sent to the rollup endpoint the router returns."
+      ],
+      "discriminator": [
+        20,
+        67,
+        38,
+        40,
+        32,
+        211,
+        235,
+        131
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "buffer_run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "run"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                121,
+                34,
+                35,
+                171,
+                151,
+                144,
+                99,
+                147,
+                62,
+                234,
+                198,
+                138,
+                20,
+                174,
+                231,
+                27,
+                254,
+                151,
+                35,
+                85,
+                85,
+                197,
+                205,
+                190,
+                229,
+                69,
+                168,
+                243,
+                248,
+                108,
+                160,
+                54
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "run"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "run"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "run",
+          "writable": true
+        },
+        {
+          "name": "owner_program",
+          "address": "99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1"
+        },
+        {
+          "name": "delegation_program",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "extract",
+      "docs": [
+        "ER. Bank the loot and hand the run back to Solana. Only the owner can",
+        "extract; the session pays the fee but cannot touch the payout."
+      ],
+      "discriminator": [
+        39,
+        1,
+        91,
+        107,
+        190,
+        175,
+        160,
+        48
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "player",
+          "signer": true,
+          "relations": [
+            "run"
+          ]
+        },
+        {
+          "name": "run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed"
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magic_context",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "_nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "init_vault",
+      "docs": [
+        "BASE. Create one campaign node. The parameters are data: the engine does",
+        "not change between vaults."
+      ],
+      "discriminator": [
+        77,
+        79,
+        85,
+        150,
+        33,
+        217,
+        52,
+        106
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u8"
+        },
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "VaultParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "lockdown",
+      "docs": [
+        "ER. The clock expired (or the position was liquidated): the unextracted",
+        "loot is gone. The session key can commit it at any time; once the clock",
+        "has expired anyone can, so an abandoned run still closes."
+      ],
+      "discriminator": [
+        21,
+        66,
+        102,
+        35,
+        233,
+        188,
+        139,
+        9
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "run.player",
+                "account": "Run"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "magic_program",
+          "address": "Magic11111111111111111111111111111111111111"
+        },
+        {
+          "name": "magic_context",
+          "writable": true,
+          "address": "MagicContext1111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "_nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "open_position",
+      "docs": [
+        "ER. Open a long (1) or a short (-1). One position at a time, and the",
+        "order burns clock before it lands."
+      ],
+      "discriminator": [
+        135,
+        128,
+        47,
+        77,
+        15,
+        152,
+        240,
+        49
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "signer": true
+        },
+        {
+          "name": "run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "run.player",
+                "account": "Run"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed"
+        }
+      ],
+      "args": [
+        {
+          "name": "_nonce",
+          "type": "u64"
+        },
+        {
+          "name": "side",
+          "type": "i8"
+        },
+        {
+          "name": "leverage",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "process_undelegation",
+      "discriminator": [
+        196,
+        28,
+        41,
+        206,
+        48,
+        37,
+        51,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "base_account",
+          "writable": true
+        },
+        {
+          "name": "buffer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  101,
+                  45,
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "base_account"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                181,
+                183,
+                0,
+                225,
+                242,
+                87,
+                58,
+                192,
+                204,
+                6,
+                34,
+                1,
+                52,
+                74,
+                207,
+                151,
+                184,
+                53,
+                6,
+                235,
+                140,
+                229,
+                25,
+                152,
+                204,
+                98,
+                126,
+                24,
+                147,
+                128,
+                167,
+                62
+              ]
+            }
+          }
+        },
+        {
+          "name": "payer",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "account_seeds",
+          "type": {
+            "vec": "bytes"
+          }
+        }
+      ]
+    },
+    {
+      "name": "settle",
+      "docs": [
+        "BASE. Pay the extraction and record progress. The run account is closed",
+        "here, so a run can only settle once."
+      ],
+      "discriminator": [
+        175,
+        42,
+        185,
+        87,
+        144,
+        131,
+        102,
+        212
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "run"
+          ]
+        },
+        {
+          "name": "run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "house",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  117,
+                  115,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "progress",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  101,
+                  115,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "_nonce",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "start_run",
+      "docs": [
+        "BASE. Pay the entry, fund the session key, and open a run. The clock",
+        "starts now; the first order is what starts pulling it down."
+      ],
+      "discriminator": [
+        72,
+        212,
+        1,
+        91,
+        61,
+        186,
+        2,
+        52
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault"
+        },
+        {
+          "name": "run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "session",
+          "writable": true
+        },
+        {
+          "name": "house",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  117,
+                  115,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "vault_id",
+          "type": "u8"
+        },
+        {
+          "name": "_nonce",
+          "type": "u64"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "PlayerProgress",
+      "discriminator": [
+        58,
+        72,
+        112,
+        88,
+        90,
+        205,
+        230,
+        68
+      ]
+    },
+    {
+      "name": "Run",
+      "discriminator": [
+        199,
+        54,
+        155,
+        86,
+        235,
+        115,
+        246,
+        189
+      ]
+    },
+    {
+      "name": "VaultConfig",
+      "discriminator": [
+        99,
+        86,
+        43,
+        216,
+        184,
+        102,
+        119,
+        77
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "Extracted",
+      "discriminator": [
+        39,
+        93,
+        179,
+        61,
+        60,
+        155,
+        22,
+        54
+      ]
+    },
+    {
+      "name": "Locked",
+      "discriminator": [
+        188,
+        53,
+        118,
+        62,
+        64,
+        12,
+        198,
+        84
+      ]
+    },
+    {
+      "name": "RunStarted",
+      "discriminator": [
+        204,
+        211,
+        34,
+        240,
+        253,
+        194,
+        41,
+        122
+      ]
+    },
+    {
+      "name": "Settled",
+      "discriminator": [
+        232,
+        210,
+        40,
+        17,
+        142,
+        124,
+        145,
+        238
+      ]
+    },
+    {
+      "name": "TradeClosed",
+      "discriminator": [
+        65,
+        245,
+        176,
+        171,
+        79,
+        161,
+        47,
+        121
+      ]
+    },
+    {
+      "name": "TradeOpened",
+      "discriminator": [
+        248,
+        244,
+        127,
+        103,
+        7,
+        22,
+        226,
+        233
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidParam",
+      "msg": "Invalid parameter"
+    },
+    {
+      "code": 6001,
+      "name": "BadVaultId",
+      "msg": "Vault id out of range"
+    },
+    {
+      "code": 6002,
+      "name": "RunNotOpen",
+      "msg": "Run is not open"
+    },
+    {
+      "code": 6003,
+      "name": "Locked",
+      "msg": "The vault is locked"
+    },
+    {
+      "code": 6004,
+      "name": "PositionOpen",
+      "msg": "A position is already open"
+    },
+    {
+      "code": 6005,
+      "name": "NoPosition",
+      "msg": "No open position"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidSide",
+      "msg": "Side must be 1 or -1"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidLeverage",
+      "msg": "Leverage out of range for this vault"
+    },
+    {
+      "code": 6008,
+      "name": "WrongFeed",
+      "msg": "Price feed does not match the run"
+    },
+    {
+      "code": 6009,
+      "name": "BadFeedData",
+      "msg": "Malformed price feed"
+    },
+    {
+      "code": 6010,
+      "name": "BadPrice",
+      "msg": "Bad price"
+    },
+    {
+      "code": 6011,
+      "name": "StalePrice",
+      "msg": "Stale price"
+    },
+    {
+      "code": 6012,
+      "name": "MathOverflow",
+      "msg": "Math overflow"
+    },
+    {
+      "code": 6013,
+      "name": "WrongSession",
+      "msg": "Wrong session signer"
+    },
+    {
+      "code": 6014,
+      "name": "HouseUnderfunded",
+      "msg": "The house cannot cover the payout"
+    },
+    {
+      "code": 6015,
+      "name": "NotOwner",
+      "msg": "Only the run owner can do that"
+    },
+    {
+      "code": 6016,
+      "name": "AlreadySettled",
+      "msg": "Run already extracted"
+    }
+  ],
+  "types": [
+    {
+      "name": "Extracted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "run",
+            "type": "pubkey"
+          },
+          {
+            "name": "equity",
+            "type": "i64"
+          },
+          {
+            "name": "deadline",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Locked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "run",
+            "type": "pubkey"
+          },
+          {
+            "name": "by_time",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PlayerProgress",
+      "docs": [
+        "What the player keeps between runs: which vaults they cleared and their",
+        "best equity in each one. Lives on the base layer."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "cleared",
+            "docs": [
+              "Bit `i` set means vault `i` was extracted at or above its clear ratio."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "best",
+            "type": {
+              "array": [
+                "u64",
+                8
+              ]
+            }
+          },
+          {
+            "name": "runs",
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Run",
+      "docs": [
+        "A single solo run. Created on the base layer, delegated to the ER, mutated",
+        "there for its whole life, and committed only when the player extracts (or",
+        "the vault locks). Nothing here is durable until `settle` on base."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "session",
+            "docs": [
+              "Trade signer. It can open/close/lockdown but never receives the payout."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "start_ts",
+            "type": "i64"
+          },
+          {
+            "name": "deadline",
+            "docs": [
+              "Absolute unix ts when the vault locks. Every order pulls it closer."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "entry_ts",
+            "type": "i64"
+          },
+          {
+            "name": "bankroll",
+            "type": "u64"
+          },
+          {
+            "name": "entry_fee",
+            "type": "u64"
+          },
+          {
+            "name": "realized",
+            "type": "i64"
+          },
+          {
+            "name": "notional",
+            "type": "u64"
+          },
+          {
+            "name": "entry_price",
+            "type": "u64"
+          },
+          {
+            "name": "equity_at_end",
+            "type": "i64"
+          },
+          {
+            "name": "trade_cost_secs",
+            "type": "i64"
+          },
+          {
+            "name": "hold_drain_secs",
+            "type": "i64"
+          },
+          {
+            "name": "max_leverage",
+            "type": "u8"
+          },
+          {
+            "name": "modifiers",
+            "type": "u8"
+          },
+          {
+            "name": "side",
+            "docs": [
+              "0 = flat, 1 = long, -1 = short"
+            ],
+            "type": "i8"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "RunStatus"
+              }
+            }
+          },
+          {
+            "name": "trades",
+            "type": "u8"
+          },
+          {
+            "name": "vault_id",
+            "type": "u8"
+          },
+          {
+            "name": "payout_cap_bps",
+            "type": "u16"
+          },
+          {
+            "name": "clear_bps",
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RunStarted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "run",
+            "type": "pubkey"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "vault",
+            "type": "u8"
+          },
+          {
+            "name": "deadline",
+            "type": "i64"
+          },
+          {
+            "name": "entry_fee",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RunStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Open"
+          },
+          {
+            "name": "Extracted"
+          },
+          {
+            "name": "Locked"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Settled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "run",
+            "type": "pubkey"
+          },
+          {
+            "name": "player",
+            "type": "pubkey"
+          },
+          {
+            "name": "payout",
+            "type": "u64"
+          },
+          {
+            "name": "equity",
+            "type": "i64"
+          },
+          {
+            "name": "cleared",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TradeClosed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "run",
+            "type": "pubkey"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "realized",
+            "type": "i64"
+          },
+          {
+            "name": "deadline",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TradeOpened",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "run",
+            "type": "pubkey"
+          },
+          {
+            "name": "side",
+            "type": "i8"
+          },
+          {
+            "name": "leverage",
+            "type": "u8"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "deadline",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "docs": [
+              "Campaign position: 0 is the tutorial, the highest id is the boss."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "feed",
+            "docs": [
+              "Pyth Lazer feed account for the vault's asset."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "duration_secs",
+            "type": "i64"
+          },
+          {
+            "name": "trade_cost_secs",
+            "docs": [
+              "Seconds burnt from the clock by every order (open and close)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "hold_drain_secs",
+            "docs": [
+              "Extra seconds burnt per second held while a position is open."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "max_leverage",
+            "type": "u8"
+          },
+          {
+            "name": "modifiers",
+            "type": "u8"
+          },
+          {
+            "name": "start_bankroll",
+            "type": "u64"
+          },
+          {
+            "name": "entry_fee",
+            "type": "u64"
+          },
+          {
+            "name": "payout_cap_bps",
+            "type": "u16"
+          },
+          {
+            "name": "clear_bps",
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultParams",
+      "docs": [
+        "Everything the program needs to know about a vault. The client mirrors this",
+        "table so the name, art and copy stay off chain."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "duration_secs",
+            "type": "i64"
+          },
+          {
+            "name": "trade_cost_secs",
+            "type": "i64"
+          },
+          {
+            "name": "hold_drain_secs",
+            "type": "i64"
+          },
+          {
+            "name": "max_leverage",
+            "type": "u8"
+          },
+          {
+            "name": "modifiers",
+            "type": "u8"
+          },
+          {
+            "name": "start_bankroll",
+            "type": "u64"
+          },
+          {
+            "name": "entry_fee",
+            "type": "u64"
+          },
+          {
+            "name": "payout_cap_bps",
+            "type": "u16"
+          },
+          {
+            "name": "clear_bps",
+            "type": "u16"
+          }
+        ]
+      }
+    }
+  ]
+}

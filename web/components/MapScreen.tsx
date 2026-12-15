@@ -1,0 +1,94 @@
+"use client";
+
+import { bestMultiplier } from "@/lib/game";
+import type { Progress } from "@/lib/progress";
+import { VAULTS, type Vault } from "@/lib/vaults";
+import { InstallChip } from "./PWA";
+
+type Props = {
+  progress: Progress;
+  onPick: (vault: Vault) => void;
+};
+
+function Skull({ on }: { on: boolean }) {
+  return (
+    <svg
+      className={`skull${on ? " on" : ""}`}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M8 1.3C4.8 1.3 2.5 3.5 2.5 6.4c0 1.9 1 3.4 2.4 4.3l.2 2.6c0 .6.5 1 1.1 1h3.6c.6 0 1.1-.4 1.1-1l.2-2.6c1.4-.9 2.4-2.4 2.4-4.3 0-2.9-2.3-5.1-5.5-5.1Z"
+        fill="currentColor"
+      />
+      <circle cx="5.9" cy="6.7" r="1.35" fill="var(--bg)" />
+      <circle cx="10.1" cy="6.7" r="1.35" fill="var(--bg)" />
+      <path d="M8 8.4l.8 1.6H7.2L8 8.4Z" fill="var(--bg)" />
+      <path d="M6.6 11.4v1.6M8 11.4v1.6M9.4 11.4v1.6" stroke="var(--bg)" strokeWidth="0.7" />
+    </svg>
+  );
+}
+
+export default function MapScreen({ progress, onPick }: Props) {
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <div className="brand">
+          THE <span>VAULT</span>
+        </div>
+        <div className="meta">Season 1 · Devnet</div>
+      </header>
+
+      <section className="map" aria-label="Vault map">
+        {VAULTS.map((vault) => {
+          const best = progress.best[vault.id] ?? 0;
+          const cleared = progress.cleared.includes(vault.id);
+          const live = !vault.locked && !cleared && vault.id === 0;
+          const state = vault.locked ? "locked" : live ? "live" : cleared ? "cleared" : "";
+
+          return (
+            <button
+              key={vault.id}
+              type="button"
+              className={`node ${state}`}
+              onClick={() => !vault.locked && onPick(vault)}
+              disabled={vault.locked}
+            >
+              <span className="door">
+                {vault.locked ? "×" : String(vault.id + 1).padStart(2, "0")}
+              </span>
+              <span className="node-copy">
+                <span className="name">{vault.name}</span>
+                <span className="rule">{vault.rule}</span>
+              </span>
+              <span className="right">
+                {vault.locked ? (
+                  <span className="lock">Locked</span>
+                ) : (
+                  <>
+                    <span className="difficulty" aria-label={`difficulty ${vault.skulls} of 3`}>
+                      {[0, 1, 2].map((i) => (
+                        <Skull key={i} on={i < vault.skulls} />
+                      ))}
+                    </span>
+                    <span className={`best ${cleared ? "done" : ""}`}>
+                      {cleared
+                        ? "CLEARED"
+                        : best > 0
+                          ? `${bestMultiplier(best).toFixed(2)}×`
+                          : `${vault.entry.toFixed(2)} SOL`}
+                    </span>
+                  </>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </section>
+
+      <p className="foot">Select a vault</p>
+      <InstallChip />
+    </main>
+  );
+}

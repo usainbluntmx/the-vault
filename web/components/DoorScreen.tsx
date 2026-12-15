@@ -1,0 +1,54 @@
+"use client";
+
+import { bestMultiplier } from "@/lib/game";
+import type { Vault } from "@/lib/vaults";
+
+type Props = {
+  vault: Vault;
+  best: number;
+  onEnter: () => void;
+  onBack: () => void;
+};
+
+export default function DoorScreen({ vault, best, onEnter, onBack }: Props) {
+  return (
+    <main className="door-screen">
+      <button type="button" className="back" onClick={onBack} aria-label="Back to the map">
+        ←
+      </button>
+
+      <section className="door-card">
+        <div className="door-num">{String(vault.id + 1).padStart(2, "0")}</div>
+        <h1>{vault.name}</h1>
+        <p className="door-rule">{vault.rule}</p>
+
+        <dl className="stats">
+          <div>
+            <dt>TIME</dt>
+            <dd>{vault.duration}s</dd>
+          </div>
+          <div>
+            <dt>ORDER</dt>
+            <dd>−{vault.cost}s</dd>
+          </div>
+          <div>
+            <dt>MAX</dt>
+            <dd>{vault.leverage}×</dd>
+          </div>
+          <div>
+            <dt>ENTRY</dt>
+            <dd>{vault.entry.toFixed(2)} SOL</dd>
+          </div>
+        </dl>
+
+        <button type="button" className="cta" onClick={onEnter}>
+          ENTER
+        </button>
+
+        <p className="fine">
+          {best > 0 ? `BEST ${bestMultiplier(best).toFixed(2)}×` : "DEVNET · TEST FUNDS"}
+        </p>
+      </section>
+    </main>
+  );
+}

@@ -1,0 +1,21 @@
+[toolchain]
+package_manager = "pnpm"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+the_vault = "99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1"
+
+[programs.devnet]
+the_vault = "99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test"
+
+[hooks]

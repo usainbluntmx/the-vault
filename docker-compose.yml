@@ -1,0 +1,56 @@
+# THE VAULT — Dokploy (docker compose) deployment.
+# Set these in Dokploy > Environment:
+#   VAULT_DOMAIN          e.g. vault.example.com (DNS A record -> homelab)
+#   NEXT_PUBLIC_SITE_URL  https://<VAULT_DOMAIN>
+#   POSTGRES_PASSWORD     long random string
+#   POSTGRES_USER / POSTGRES_DB  optional, default to "vault"
+
+services:
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      DATABASE_URL: postgres://${POSTGRES_USER:-vault}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-vault}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - dokploy-network
+      - internal
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.the-vault-web.rule=Host(`${VAULT_DOMAIN}`)"
+      - "traefik.http.routers.the-vault-web.entrypoints=websecure"
+      - "traefik.http.routers.the-vault-web.tls.certResolver=letsencrypt"
+      - "traefik.http.services.the-vault-web.loadbalancer.server.port=3000"
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vault}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-vault}
+    volumes:
+      - vault-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vault} -d ${POSTGRES_DB:-vault}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - internal
+
+volumes:
+  vault-db:
+
+networks:
+  dokploy-network:
+    external: true
+  internal:
