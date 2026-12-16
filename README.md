@@ -104,6 +104,12 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
   first-clear bonus line.
 - `components/ResultScreen.tsx` — ledger: ENTRY / PAYOUT / FIRST CLEAR BONUS /
   NET, using the amounts the house actually paid on chain.
+- `components/ProfileScreen.tsx` — NET result, BANKED / SPENT / ROUNDS / CLEARED
+  / BEST / wallet balance (from `vault_users.banked/spent/runs` + on-chain
+  `PlayerProgress`).
+- `components/LeaderboardScreen.tsx` + `GET /api/leaderboard` — global rankings
+  ordered by net SOL (paid out − entries), with runs and cleared vaults merged
+  from the chain; the signed-in player's row is pinned if outside the top 20.
 - `components/Game.tsx` — if EXTRACT loses the clock race on chain (tapped with
   ~1 s left), it falls back to `lockdown` + `settle` so the run ends as LOCKED
   with its result screen instead of a dead-end error.

@@ -1,0 +1,97 @@
+"use client";
+
+import { bestMultiplier, formatSolExact } from "@/lib/game";
+import type { Progress } from "@/lib/progress";
+import WalletChip from "./WalletChip";
+
+type Props = {
+  email?: string;
+  address?: string;
+  lamports?: number;
+  stats?: { banked: number; spent: number };
+  runs: number;
+  progress: Progress;
+  onBack: () => void;
+  onRanks: () => void;
+};
+
+export default function ProfileScreen({
+  email,
+  address,
+  lamports,
+  stats,
+  runs,
+  progress,
+  onBack,
+  onRanks,
+}: Props) {
+  const banked = stats?.banked ?? 0;
+  const spent = stats?.spent ?? 0;
+  const net = banked - spent;
+  const cleared = progress.cleared.length;
+  const best = Math.max(0, ...Object.values(progress.best));
+  const sign = net > 0 ? "+" : net < 0 ? "−" : "";
+
+  return (
+    <main className="profile">
+      <header className="profile-top">
+        <button type="button" className="back" onClick={onBack} aria-label="Back to the map">
+          ←
+        </button>
+        <div className="run-title">
+          <span className="vm-name">PROFILE</span>
+          <span className="vm-asset mono">SEASON 1</span>
+        </div>
+      </header>
+
+      <section className="profile-hero">
+        <span className="profile-k mono">NET RESULT</span>
+        <span className={`profile-net mono ${net > 0 ? "up" : net < 0 ? "down" : ""}`}>
+          {sign}
+          {formatSolExact(Math.abs(net) / 1e9)}
+        </span>
+        {email && <span className="profile-email mono">{email}</span>}
+        <WalletChip address={address} lamports={lamports} />
+      </section>
+
+      <section className="p-grid">
+        <div>
+          <span className="k mono">BANKED</span>
+          <b className="mono">{formatSolExact(banked / 1e9)}</b>
+          <span className="p-sub mono">PAID BY THE HOUSE</span>
+        </div>
+        <div>
+          <span className="k mono">SPENT</span>
+          <b className="mono">{formatSolExact(spent / 1e9)}</b>
+          <span className="p-sub mono">ENTRIES PAID</span>
+        </div>
+        <div>
+          <span className="k mono">ROUNDS</span>
+          <b className="mono">{runs}</b>
+          <span className="p-sub mono">SETTLED RUNS</span>
+        </div>
+        <div>
+          <span className="k mono">CLEARED</span>
+          <b className="mono">{cleared}/5</b>
+          <span className="p-sub mono">VAULTS</span>
+        </div>
+        <div>
+          <span className="k mono">BEST</span>
+          <b className="mono">{best > 0 ? `${bestMultiplier(best).toFixed(2)}×` : "—"}</b>
+          <span className="p-sub mono">TOP RUN</span>
+        </div>
+        <div>
+          <span className="k mono">WALLET</span>
+          <b className="mono">
+            {typeof lamports === "number" ? (lamports / 1e9).toFixed(3) : "—"} SOL
+          </b>
+          <span className="p-sub mono">AVAILABLE</span>
+        </div>
+      </section>
+
+      <button type="button" className="cta profile-ranks" onClick={onRanks}>
+        GLOBAL RANKS
+      </button>
+    </main>
+  );
+}

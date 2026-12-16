@@ -20,7 +20,12 @@ export async function GET() {
       address: user.wallet,
       balance,
       funded: Boolean(user.faucet_sig),
-      stats: { banked: Number(user.banked ?? 0), spent: Number(user.spent ?? 0) },
+      email: user.email,
+      stats: {
+        banked: Number(user.banked ?? 0),
+        spent: Number(user.spent ?? 0),
+        runs: Number(user.runs ?? 0),
+      },
       progress: progress ?? { best: Array(8).fill(0), cleared: 0, runs: 0 },
     });
   } catch (e) {

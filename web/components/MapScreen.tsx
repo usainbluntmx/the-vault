@@ -14,6 +14,8 @@ type Props = {
   runs?: number;
   onPick: (vault: Vault) => void;
   onGuide: () => void;
+  onProfile: () => void;
+  onBoard: () => void;
 };
 
 const RANKS = ["ROOKIE", "THIEF", "CRACKSMAN", "SAFECRACKER", "MASTER THIEF", "VAULT LEGEND"];
@@ -45,6 +47,8 @@ export default function MapScreen({
   stats,
   onPick,
   onGuide,
+  onProfile,
+  onBoard,
 }: Props) {
   const clearedCount = progress.cleared.length;
   const rank = RANKS[Math.min(clearedCount, RANKS.length - 1)];
@@ -128,7 +132,12 @@ export default function MapScreen({
       </section>
 
       <div className="map-foot">
-        <p className="foot">Select a vault</p>
+        <button type="button" className="how" onClick={onProfile}>
+          PROFILE
+        </button>
+        <button type="button" className="how" onClick={onBoard}>
+          RANKS
+        </button>
         <button type="button" className="how" onClick={onGuide}>
           HOW TO PLAY
         </button>

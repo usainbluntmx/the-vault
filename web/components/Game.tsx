@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AuthScreen from "./AuthScreen";
 import DoorScreen from "./DoorScreen";
 import Guide from "./Guide";
+import LeaderboardScreen from "./LeaderboardScreen";
 import MapScreen from "./MapScreen";
+import ProfileScreen from "./ProfileScreen";
 import ResultScreen from "./ResultScreen";
 import RunScreen from "./RunScreen";
 import type { PriceSample } from "./Chart";
@@ -28,6 +30,8 @@ import {
 
 type Screen =
   | { kind: "map" }
+  | { kind: "profile" }
+  | { kind: "board" }
   | { kind: "door"; vault: Vault }
   | { kind: "run"; vault: Vault; ctx: RunView }
   | {
@@ -171,7 +175,7 @@ export default function Game() {
 
   // Keep the wallet chip fresh when coming back to the map or a vault door.
   useEffect(() => {
-    if (screen.kind === "map" || screen.kind === "door") refresh();
+    if (screen.kind !== "run" && screen.kind !== "result") refresh();
   }, [screen.kind, refresh]);
 
   const closeGuide = useCallback(() => {
@@ -183,7 +187,10 @@ export default function Game() {
     }
   }, []);
 
-  const asset = screen.kind === "map" ? "SOL" : screen.vault.asset;
+  const asset =
+    screen.kind === "map" || screen.kind === "profile" || screen.kind === "board"
+      ? "SOL"
+      : screen.vault.asset;
   const { price, samples } = useLivePrice(asset, screen.kind === "run", epoch);
 
   const fail = useCallback(
@@ -342,6 +349,28 @@ export default function Game() {
         runs={me.progress?.runs}
         onPick={(vault) => setScreen({ kind: "door", vault })}
         onGuide={() => setGuide(true)}
+        onProfile={() => setScreen({ kind: "profile" })}
+        onBoard={() => setScreen({ kind: "board" })}
+      />
+    );
+  } else if (screen.kind === "profile") {
+    view = (
+      <ProfileScreen
+        email={me.email}
+        address={me.address}
+        lamports={me.balance}
+        stats={me.stats}
+        runs={Math.max(me.stats?.runs ?? 0, me.progress?.runs ?? 0)}
+        progress={progress}
+        onBack={() => setScreen({ kind: "map" })}
+        onRanks={() => setScreen({ kind: "board" })}
+      />
+    );
+  } else if (screen.kind === "board") {
+    view = (
+      <LeaderboardScreen
+        onBack={() => setScreen({ kind: "map" })}
+        onProfile={() => setScreen({ kind: "profile" })}
       />
     );
   } else if (screen.kind === "door") {

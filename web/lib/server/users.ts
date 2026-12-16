@@ -21,7 +21,7 @@ export async function createUser(emailRaw: string, password: string): Promise<Ne
   const rows = await sql<UserRow[]>`
     insert into vault_users (email, password_hash, wallet, secret_enc)
     values (${email}, ${passwordHash}, ${keypair.publicKey.toBase58()}, ${enc})
-    returning id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, banked, spent, created_at
+    returning id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, banked, spent, runs, created_at
   `;
   return { user: rows[0], keypair };
 }
@@ -31,7 +31,7 @@ export async function login(emailRaw: string, password: string): Promise<UserRow
   const email = emailRaw.trim().toLowerCase();
   const sql = db();
   const rows = await sql<UserRow[]>`
-    select id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, banked, spent, created_at
+    select id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, banked, spent, runs, created_at
     from vault_users where email = ${email} limit 1
   `;
   const user = rows[0];
@@ -51,7 +51,32 @@ export async function addRunStats(
   spentLamports: number,
 ): Promise<void> {
   const sql = db();
-  await sql`update vault_users set banked = banked + ${bankedLamports}, spent = spent + ${spentLamports} where id = ${userId}`;
+  await sql`update vault_users set banked = banked + ${bankedLamports}, spent = spent + ${spentLamports}, runs = runs + 1 where id = ${userId}`;
+}
+
+export type BoardRow = {
+  id: number;
+  wallet: string;
+  banked: number;
+  spent: number;
+  runs: number;
+};
+
+/** Every account ordered by net result, for the leaderboard (limited in memory). */
+export async function boardRows(): Promise<BoardRow[]> {
+  await ensureSchema();
+  const sql = db();
+  const rows = await sql<BoardRow[]>`
+    select id, wallet, banked, spent, runs from vault_users
+    order by (banked - spent) desc, banked desc, created_at asc
+  `;
+  return rows.map((r) => ({
+    id: Number(r.id),
+    wallet: r.wallet,
+    banked: Number(r.banked ?? 0),
+    spent: Number(r.spent ?? 0),
+    runs: Number(r.runs ?? 0),
+  }));
 }
 
 export async function createSession(userId: number): Promise<string> {
@@ -70,7 +95,7 @@ export async function userFromToken(token: string): Promise<UserRow | null> {
   await ensureSchema();
   const sql = db();
   const rows = await sql<UserRow[]>`
-    select u.id, u.email, u.password_hash, u.wallet, u.secret_enc, u.faucet_sig, u.upfront_lamports, u.banked, u.spent, u.created_at
+    select u.id, u.email, u.password_hash, u.wallet, u.secret_enc, u.faucet_sig, u.upfront_lamports, u.banked, u.spent, u.runs, u.created_at
     from vault_sessions s
     join vault_users u on u.id = s.user_id
     where s.token_hash = ${sha256Hex(token)} and s.expires_at > now()
