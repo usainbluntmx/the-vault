@@ -37,6 +37,14 @@ export type Me = {
 
 export const getMe = () => api<Me>("/api/auth/me");
 
+export async function claimFaucet(): Promise<void> {
+  const res = await fetch("/api/faucet", { method: "POST" });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(data.error ?? `http_${res.status}`);
+  }
+}
+
 export type RunView = {
   nonce: string;
   run: string;

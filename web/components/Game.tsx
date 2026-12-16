@@ -11,6 +11,7 @@ import type { Progress } from "@/lib/progress";
 import type { Vault } from "@/lib/vaults";
 import {
   ApiError,
+  claimFaucet,
   getMe,
   liveClose,
   liveExtract,
@@ -39,6 +40,8 @@ const ERROR_TEXT: Record<string, string> = {
   tx_failed: "TRANSACTION FAILED",
   vault_missing: "VAULT NOT FOUND",
   bad_session: "BAD SESSION KEY",
+  faucet_failed: "FAUCET FAILED",
+  already_funded: "ALREADY FUNDED",
   network: "NO SIGNAL",
 };
 
@@ -221,6 +224,19 @@ export default function Game() {
     }
   }
 
+  async function retryFaucet() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await claimFaucet();
+      await refresh();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function expire() {
     if (screen.kind !== "run" || busy) return;
     setBusy(true);
@@ -295,10 +311,18 @@ export default function Game() {
     );
   }
 
+  const needsFunds = Boolean(me.signedIn && me.balance === 0 && !me.funded);
+
   return (
     <>
       {view}
-      {notice && <div className="notice">{notice}</div>}
+      {needsFunds ? (
+        <button type="button" className="notice notice-btn" onClick={retryFaucet} disabled={busy}>
+          {busy ? "FUNDING…" : "RETRY FAUCET"}
+        </button>
+      ) : (
+        notice && <div className="notice">{notice}</div>
+      )}
     </>
   );
 }

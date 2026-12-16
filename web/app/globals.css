@@ -365,6 +365,14 @@ button {
   pointer-events: none;
 }
 
+.notice-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+  text-transform: uppercase;
+  border-color: rgba(255, 77, 61, 0.75);
+}
+
 /* ------------------------------- run screen ------------------------------ */
 
 .run {
