@@ -115,7 +115,12 @@ export default function RunScreen({
         </div>
       </header>
 
-      <Chart samples={samples} entry={open ? run.entryPrice : 0} side={run.side} />
+      <Chart
+        samples={samples}
+        entry={open ? run.entryPrice : 0}
+        side={run.side}
+        asset={vault.asset}
+      />
 
       <section className="readout">
         <div className="loot">

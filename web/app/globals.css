@@ -1900,3 +1900,117 @@ button {
     font-size: 10px;
   }
 }
+
+/* ------------------------- vault dynamics + chart asset ------------------- */
+
+.door-asset {
+  margin-top: 8px;
+  color: var(--acid);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+}
+
+.dynamics {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(11, 16, 24, 0.62);
+  text-align: left;
+  animation: rise 0.36s 0.06s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+.dynamics-title {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+}
+
+.dynamics ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dynamics li {
+  position: relative;
+  padding-left: 14px;
+  color: #c3cedb;
+  font-size: 13px;
+  line-height: 1.38;
+}
+
+.dynamics li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--acid);
+  opacity: 0.85;
+}
+
+.dynamics + .stats {
+  margin-top: 16px;
+  margin-bottom: 18px;
+}
+
+.chart-asset {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(5, 7, 12, 0.66);
+  color: var(--ink);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  pointer-events: none;
+  animation: rise 0.3s ease-out both;
+}
+
+.chart-asset i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--acid);
+  box-shadow: 0 0 8px var(--acid);
+  animation: glowPulse 1.6s ease-in-out infinite;
+}
+
+/* Very short phones: compact the vault door so ENTER stays near the fold. */
+@media (max-height: 620px) {
+  .door-card {
+    padding: 18px 18px 14px;
+  }
+  .door-card h1 {
+    font-size: 26px;
+    margin: 6px 0 4px;
+  }
+  .dynamics {
+    margin-top: 10px;
+    padding: 9px 11px;
+  }
+  .dynamics li {
+    font-size: 12px;
+  }
+  .dynamics + .stats {
+    margin: 10px 0 12px;
+  }
+  .stats dd {
+    font-size: 14px;
+  }
+  .door-card .wallet {
+    margin-top: 10px;
+    min-height: 34px;
+  }
+}

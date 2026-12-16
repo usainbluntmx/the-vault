@@ -36,11 +36,11 @@ function runOf(vaultId: number, overrides: Partial<Run> = {}): Run {
 
 test("the vault table mirrors the on-chain VaultConfig seed", () => {
   const expected = [
-    { id: 0, duration: 60, cost: 5, leverage: 1, entryLamports: 10_000_000, capBps: 11_000, clearBps: 10_000, modifiers: 0 },
-    { id: 1, duration: 45, cost: 10, leverage: 3, entryLamports: 10_000_000, capBps: 15_000, clearBps: 10_500, modifiers: 0 },
-    { id: 2, duration: 75, cost: 6, leverage: 5, entryLamports: 10_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HIDDEN_LOOT },
-    { id: 3, duration: 60, cost: 5, leverage: 5, entryLamports: 20_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HOLD_DRAIN },
-    { id: 4, duration: 45, cost: 8, leverage: 10, entryLamports: 20_000_000, capBps: 30_000, clearBps: 11_000, modifiers: MOD_HIDDEN_LOOT | MOD_HOLD_DRAIN },
+    { id: 0, duration: 90, cost: 5, leverage: 1, entryLamports: 10_000_000, capBps: 11_000, clearBps: 10_000, modifiers: 0 },
+    { id: 1, duration: 70, cost: 10, leverage: 3, entryLamports: 10_000_000, capBps: 15_000, clearBps: 10_500, modifiers: 0 },
+    { id: 2, duration: 100, cost: 6, leverage: 5, entryLamports: 10_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HIDDEN_LOOT },
+    { id: 3, duration: 90, cost: 5, leverage: 5, entryLamports: 20_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HOLD_DRAIN },
+    { id: 4, duration: 80, cost: 8, leverage: 10, entryLamports: 20_000_000, capBps: 30_000, clearBps: 11_000, modifiers: MOD_HIDDEN_LOOT | MOD_HOLD_DRAIN },
   ];
 
   assert.equal(VAULTS.filter((v) => !v.locked).length, 5, "five playable vaults");
@@ -84,7 +84,7 @@ test("close marks a 10% gain (Rust: close_marks_a_ten_percent_gain)", () => {
   assert.equal(next.realized, 100);
   assert.equal(equityOf(next, 105), 1100);
   assert.equal(next.side, 0);
-  assert.equal(next.deadline, 60_000 - 5_000, "closing burns one order");
+  assert.equal(next.deadline, VAULTS[0].duration * 1000 - 5_000, "closing burns one order");
 });
 
 test("close clamps losses to the bankroll (Rust: close_clamps_losses_to_the_bankroll)", () => {
@@ -105,7 +105,7 @@ test("equity floors at zero (Rust: equity_floors_at_zero)", () => {
 
 test("every order burns the clock (Rust: burn_pulls_the_deadline_closer)", () => {
   const opened = openPosition(runOf(0), 1, 1, 100, 0);
-  assert.equal(opened.deadline, 60_000 - 5_000);
+  assert.equal(opened.deadline, VAULTS[0].duration * 1000 - 5_000);
   assert.equal(opened.trades, 1);
   assert.equal(opened.notional, BANKROLL);
 });

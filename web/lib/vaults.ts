@@ -14,6 +14,8 @@ export type Vault = {
   /** Payout cap as bps of the entry (11000 = 1.10x). Mirrors `VaultConfig.payout_cap_bps`. */
   capBps: number;
   clearBps: number;
+  /** What the player must know before entering: one short line per idea. */
+  brief?: string[];
   hiddenLoot?: boolean;
   holdDrain?: boolean;
   locked?: boolean;
@@ -46,12 +48,17 @@ const SEEDS: Omit<Vault, "entry">[] = [
     asset: "SOL",
     rule: "EVERY ORDER COSTS 5s",
     skulls: 1,
-    duration: 60,
+    duration: 90,
     cost: 5,
     leverage: 1,
     entryLamports: 10_000_000,
     capBps: 11_000,
     clearBps: 10_000,
+    brief: [
+      "Tutorial vault: cheap orders, no tricks.",
+      "Every order (open or close) burns 5 seconds.",
+      "Bank 1.00× to clear. Payout caps at 1.10×.",
+    ],
   },
   {
     id: 1,
@@ -59,12 +66,17 @@ const SEEDS: Omit<Vault, "entry">[] = [
     asset: "SOL",
     rule: "FEW ORDERS. MAKE THEM COUNT",
     skulls: 1,
-    duration: 45,
+    duration: 70,
     cost: 10,
     leverage: 3,
     entryLamports: 10_000_000,
     capBps: 15_000,
     clearBps: 10_500,
+    brief: [
+      "Few orders fit before the clock dies.",
+      "Each order burns 10 seconds; up to 3× leverage.",
+      "Clear at 1.05×. Payout caps at 1.50×.",
+    ],
   },
   {
     id: 2,
@@ -72,13 +84,18 @@ const SEEDS: Omit<Vault, "entry">[] = [
     asset: "BTC",
     rule: "YOU CANNOT SEE YOUR LOOT",
     skulls: 2,
-    duration: 75,
+    duration: 100,
     cost: 6,
     leverage: 5,
     entryLamports: 10_000_000,
     capBps: 20_000,
     clearBps: 10_500,
     hiddenLoot: true,
+    brief: [
+      "Trades BTC. While a position is open your loot reads ???.",
+      "Close the position to reveal your equity.",
+      "Up to 5× leverage. Clear at 1.05×; cap 2.00×.",
+    ],
   },
   {
     id: 3,
@@ -86,13 +103,18 @@ const SEEDS: Omit<Vault, "entry">[] = [
     asset: "ETH",
     rule: "HOLDING COSTS TIME",
     skulls: 2,
-    duration: 60,
+    duration: 90,
     cost: 5,
     leverage: 5,
     entryLamports: 20_000_000,
     capBps: 20_000,
     clearBps: 10_500,
     holdDrain: true,
+    brief: [
+      "Trades ETH. Every second holding a position burns 1 extra second.",
+      "Close early to stop the bleed.",
+      "Up to 5× leverage. Clear at 1.05×; cap 2.00×.",
+    ],
   },
   {
     id: 4,
@@ -100,7 +122,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     asset: "SOL",
     rule: "EVERYTHING AT ONCE",
     skulls: 3,
-    duration: 45,
+    duration: 80,
     cost: 8,
     leverage: 10,
     entryLamports: 20_000_000,
@@ -108,6 +130,11 @@ const SEEDS: Omit<Vault, "entry">[] = [
     clearBps: 11_000,
     hiddenLoot: true,
     holdDrain: true,
+    brief: [
+      "Everything at once: hidden loot and holding drain.",
+      "Orders burn 8s; each second held burns 1 more.",
+      "Up to 10× leverage. Clear at 1.10×; cap 3.00×.",
+    ],
   },
   {
     id: 5,

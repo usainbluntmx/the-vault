@@ -24,6 +24,18 @@ export default function DoorScreen({ vault, best, address, lamports, onEnter, on
         <div className="door-num">{String(vault.id + 1).padStart(2, "0")}</div>
         <h1>{vault.name}</h1>
         <p className="door-rule">{vault.rule}</p>
+        <p className="door-asset mono">TRADES {vault.asset} · USD</p>
+
+        {vault.brief && vault.brief.length > 0 && (
+          <section className="dynamics" aria-label="Vault dynamics">
+            <h2 className="dynamics-title mono">DYNAMICS</h2>
+            <ul>
+              {vault.brief.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <dl className="stats">
           <div>

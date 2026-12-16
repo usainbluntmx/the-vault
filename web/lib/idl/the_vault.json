@@ -835,6 +835,47 @@
           "type": "u64"
         }
       ]
+    },
+    {
+      "name": "update_vault",
+      "docs": [
+        "BASE. Authority-only retune of a vault (durations, costs, caps, feed).",
+        "Only affects new runs: `start_run` copies every value it needs, so a",
+        "live run keeps the numbers it started with."
+      ],
+      "discriminator": [
+        67,
+        229,
+        185,
+        188,
+        226,
+        11,
+        210,
+        60
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "VaultParams"
+            }
+          }
+        }
+      ]
     }
   ],
   "accounts": [

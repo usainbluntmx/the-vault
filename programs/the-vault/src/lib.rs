@@ -136,6 +136,55 @@ pub mod the_vault {
         Ok(())
     }
 
+    /// BASE. Authority-only retune of a vault (durations, costs, caps, feed).
+    /// Only affects new runs: `start_run` copies every value it needs, so a
+    /// live run keeps the numbers it started with.
+    pub fn update_vault(ctx: Context<UpdateVault>, params: VaultParams) -> Result<()> {
+        require!(
+            params.duration_secs >= MIN_DURATION_SECS
+                && params.duration_secs <= MAX_DURATION_SECS,
+            VaultError::InvalidParam
+        );
+        require!(
+            params.trade_cost_secs >= 1 && params.trade_cost_secs < params.duration_secs,
+            VaultError::InvalidParam
+        );
+        require!(
+            (0..=2).contains(&params.hold_drain_secs),
+            VaultError::InvalidParam
+        );
+        require!(
+            params.max_leverage >= 1 && params.max_leverage <= MAX_LEVERAGE,
+            VaultError::InvalidLeverage
+        );
+        require!(params.start_bankroll > 0, VaultError::InvalidParam);
+        require!(
+            params.entry_fee > 0 && params.entry_fee <= MAX_ENTRY_FEE,
+            VaultError::InvalidParam
+        );
+        require!(
+            params.payout_cap_bps >= 10_000 && params.payout_cap_bps <= MAX_PAYOUT_CAP_BPS,
+            VaultError::InvalidParam
+        );
+        require!(
+            params.clear_bps >= MIN_CLEAR_BPS && params.clear_bps <= MAX_CLEAR_BPS,
+            VaultError::InvalidParam
+        );
+
+        let vault = &mut ctx.accounts.vault;
+        vault.feed = params.feed;
+        vault.duration_secs = params.duration_secs;
+        vault.trade_cost_secs = params.trade_cost_secs;
+        vault.hold_drain_secs = params.hold_drain_secs;
+        vault.max_leverage = params.max_leverage;
+        vault.modifiers = params.modifiers;
+        vault.start_bankroll = params.start_bankroll;
+        vault.entry_fee = params.entry_fee;
+        vault.payout_cap_bps = params.payout_cap_bps;
+        vault.clear_bps = params.clear_bps;
+        Ok(())
+    }
+
     /// BASE. Pay the entry, fund the session key, and open a run. The clock
     /// starts now; the first order is what starts pulling it down.
     pub fn start_run(ctx: Context<StartRun>, vault_id: u8, _nonce: u64) -> Result<()> {
@@ -490,6 +539,13 @@ pub struct InitVault<'info> {
     )]
     pub vault: Box<Account<'info, VaultConfig>>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct UpdateVault<'info> {
+    pub authority: Signer<'info>,
+    #[account(mut, has_one = authority)]
+    pub vault: Box<Account<'info, VaultConfig>>,
 }
 
 #[derive(Accounts)]

@@ -32,7 +32,9 @@ docker-compose.yml    web + postgres, Traefik labels for Dokploy
   state write and the magic-program CPI in the same instruction with
   `ExternalAccountDataModified`); `settle` on base pays from the house and
   writes `PlayerProgress`.
-- Vaults are data (`VaultConfig`), not code.
+- Vaults are data (`VaultConfig`), not code: `init_vault` creates a row and
+  `update_vault` (authority only) retunes it; live runs keep the numbers they
+  started with.
 
 ```bash
 # LiteSVM tests (19 flow + 9 unit). LiteSVM 0.10 only loads SBPF v0:
@@ -55,6 +57,7 @@ Vaults, house and the full lifecycle:
 
 ```bash
 cd web && node scripts/init-devnet.mts        # init_vault x5 + fund house (idempotent)
+node scripts/retune-vaults.mts                 # push duration/cost/cap table onto live vaults
 node scripts/e2e-devnet.mts                    # extract path: payout == formula
 node scripts/e2e-devnet.mts --lockdown         # clock runs out: payout 0
 RUN=<run> NONCE=<u64> node scripts/rescue-run.mts   # lockdown + commit + settle a stuck run
@@ -81,15 +84,18 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
   `extract` (adds the player signature to the client-built ER tx), `settle`
   (waits undelegation, settles on base, returns payout + progress).
 - `app/api/health` — DB ping, house balance, env presence (no secrets).
-- `components/Game.tsx` — live price from the ER feed (550 ms poll in a run),
+- `components/Game.tsx` — live price from the ER feed (420 ms poll in a run),
   session key held in the browser for `open_position` / `close_position` /
   `commit_run`, no wallet popup.
+- `components/DoorScreen.tsx` — vault door: `TRADES <asset> · USD` plus a
+  DYNAMICS block with the vault's own rules (`brief` in `lib/vaults.ts`).
 - `components/Guide.tsx` — first-run how-to-play sheet (`localStorage`
   `vault_guide_v1`), reopenable from `HOW TO PLAY` on the map.
 - `components/WalletChip.tsx` — wallet address (truncated, tap to copy) + SOL
   balance, shown on the map top bar and on the vault door.
 - `components/Chart.tsx` — canvas chart: rAF loop, time-based x axis that
-  scrolls continuously, eased head price, smoothed y scale, entry line.
+  scrolls continuously, per-point easing + spring head (water-like motion),
+  smoothed y scale, entry line with price, asset badge (`SOL · USD`).
 - `globals.css` — screen/stagger entrances, button press and hover feedback,
   price tick flash, result stamp; all disabled under `prefers-reduced-motion`.
 - `lib/game.ts` — the same clock/pnl/payout math the program uses, for display;

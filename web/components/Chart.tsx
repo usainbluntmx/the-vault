@@ -8,6 +8,8 @@ type Props = {
   samples: PriceSample[];
   entry?: number;
   side?: 0 | 1 | -1;
+  /** Asset ticker shown on the chart (SOL, BTC, ETH). */
+  asset?: string;
 };
 
 type Point = { x: number; y: number };
@@ -57,12 +59,15 @@ function trace(path: Trail, pts: Point[]) {
   }
 }
 
-export default function Chart({ samples, entry = 0, side = 0 }: Props) {
+export default function Chart({ samples, entry = 0, side = 0, asset }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dataRef = useRef<PriceSample[]>(samples);
-  const liveRef = useRef<number>(samples.length ? samples[samples.length - 1].p : 0);
   const scaleRef = useRef({ lo: 0, hi: 1, set: false });
+  // Per-sample displayed value: each point glides toward its target, and the
+  // newest one carries spring momentum so the head flows like a water wave.
+  const dispRef = useRef<number[]>([]);
+  const velRef = useRef(0);
 
   dataRef.current = samples;
 
@@ -107,14 +112,28 @@ export default function Chart({ samples, entry = 0, side = 0 }: Props) {
       const data = dataRef.current;
       if (!data.length) return;
 
-      // Ease the head toward the newest price so the line glides instead of jumping.
-      const lastP = data[data.length - 1].p;
-      if (reduced || liveRef.current === 0) {
-        liveRef.current = lastP;
+      // Water-like motion: every displayed point chases its sample; the newest
+      // one does it through a slightly underdamped spring so it ripples in.
+      const disp = dispRef.current;
+      if (disp.length > data.length) disp.length = data.length;
+      if (!disp.length) {
+        for (const s of data) disp.push(s.p);
+        velRef.current = 0;
+      }
+      while (disp.length < data.length) {
+        disp.push(disp.length ? disp[disp.length - 1] : data[disp.length].p);
+      }
+      const lastIdx = data.length - 1;
+      if (reduced) {
+        for (let i = 0; i <= lastIdx; i++) disp[i] = data[i].p;
+        velRef.current = 0;
       } else {
-        const d = lastP - liveRef.current;
-        liveRef.current =
-          Math.abs(d) < Math.abs(lastP) * 1e-5 ? lastP : liveRef.current + d * 0.12;
+        for (let i = 0; i < lastIdx; i++) {
+          const d = data[i].p - disp[i];
+          disp[i] = Math.abs(d) < Math.abs(data[i].p) * 1e-5 ? data[i].p : disp[i] + d * 0.22;
+        }
+        velRef.current = (velRef.current + (data[lastIdx].p - disp[lastIdx]) * 0.055) * 0.86;
+        disp[lastIdx] += velRef.current;
       }
 
       // Time-based x axis: the whole line scrolls left every frame, even between ticks.
@@ -125,7 +144,7 @@ export default function Chart({ samples, entry = 0, side = 0 }: Props) {
       const raw = data
         .map((s, i) => ({
           x: plotW - ((now - s.t) / span) * plotW,
-          p: i === data.length - 1 ? liveRef.current : s.p,
+          p: disp[i],
         }))
         .filter((q) => q.x > -40);
       if (!raw.length) return;
@@ -188,7 +207,7 @@ export default function Chart({ samples, entry = 0, side = 0 }: Props) {
         ctx.fillStyle = muted;
         ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textAlign = "right";
-        ctx.fillText("ENTRY", w - 8, Math.min(h - 6, Math.max(12, ey - 6)));
+        ctx.fillText(`ENTRY ${entry.toFixed(2)}`, w - 10, Math.min(h - 6, Math.max(12, ey - 6)));
         ctx.restore();
       }
 
@@ -199,8 +218,9 @@ export default function Chart({ samples, entry = 0, side = 0 }: Props) {
         area.lineTo(pts[pts.length - 1].x, h);
         area.lineTo(pts[0].x, h);
         area.closePath();
+        const breath = reduced ? 0 : Math.sin(performance.now() / 700) * 0.05;
         const grad = ctx.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0, rgba(color, 0.3));
+        grad.addColorStop(0, rgba(color, 0.28 + breath));
         grad.addColorStop(1, rgba(color, 0));
         ctx.fillStyle = grad;
         ctx.fill(area);
@@ -227,13 +247,15 @@ export default function Chart({ samples, entry = 0, side = 0 }: Props) {
       const head = pts[pts.length - 1];
       ctx.save();
       if (!reduced) {
-        const phase = (performance.now() % 1600) / 1600;
-        ctx.globalAlpha = (1 - phase) * 0.55;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(head.x, head.y, 4 + phase * 13, 0, Math.PI * 2);
-        ctx.stroke();
+        for (const offset of [0, 800]) {
+          const phase = ((performance.now() + offset) % 1600) / 1600;
+          ctx.globalAlpha = (1 - phase) * 0.5;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(head.x, head.y, 4 + phase * 15, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.globalAlpha = 1;
       }
       ctx.fillStyle = color;
@@ -256,11 +278,19 @@ export default function Chart({ samples, entry = 0, side = 0 }: Props) {
 
   return (
     <div className="chart" ref={wrapRef}>
+      {asset && (
+        <span className="chart-asset mono">
+          <i aria-hidden="true" />
+          {asset} · USD
+        </span>
+      )}
       <canvas
         ref={canvasRef}
         className="chart-svg"
         role="img"
-        aria-label={last ? `Price chart, current ${last.toFixed(2)}` : "Price chart"}
+        aria-label={
+          last ? `${asset ?? "Price"} price chart, current ${last.toFixed(2)}` : "Price chart"
+        }
       />
     </div>
   );

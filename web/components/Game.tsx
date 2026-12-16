@@ -102,7 +102,7 @@ function useLivePrice(asset: string, fast: boolean, epoch: number) {
       setSamples((s) => [...s.slice(-420), { t: Date.now(), p }]);
     };
     tick();
-    const id = setInterval(tick, fast ? 550 : 2500);
+    const id = setInterval(tick, fast ? 420 : 2500);
     return () => {
       alive = false;
       clearInterval(id);

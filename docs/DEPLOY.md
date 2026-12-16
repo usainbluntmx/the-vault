@@ -75,6 +75,8 @@ export PATH="$HOME/.local/bin:$HOME/.local/share/solana/install/active_release/b
 solana transfer --url https://api.devnet.solana.com 4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB 2
 # top up the house (payouts) — house PDA:
 solana transfer --url https://api.devnet.solana.com EbSMvCR3UfxKTGgRMTmVSA8V7Q4XmPHJ2sMdwZKUPxmo 0.5
+# retune live vaults after editing web/lib/vaults.ts
+cd web && node scripts/retune-vaults.mts && cd ..
 # upgrade the program (SBPF v3 build)
 cd programs/the-vault && cargo-build-sbf --arch v3 --sbf-out-dir ../../target/deploy && cd ../..
 solana program deploy target/deploy/the_vault.so --program-id target/deploy/the_vault-keypair.json --url https://api.devnet.solana.com
