@@ -1,4 +1,6 @@
 # THE VAULT — Dokploy (docker compose) deployment.
+# The web container listens on 3100 (3000 is taken on the host by Dokploy itself);
+# it is also published on 127.0.0.1:3100 for a host-side cloudflared tunnel.
 # Set these in Dokploy > Environment:
 #   VAULT_DOMAIN          e.g. vault.example.com (DNS A record -> homelab)
 #   NEXT_PUBLIC_SITE_URL  https://<VAULT_DOMAIN>
@@ -11,15 +13,20 @@ services:
       context: ./web
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3100}
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+      PORT: "3100"
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3100}
       DATABASE_URL: postgres://${POSTGRES_USER:-vault}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-vault}
       FAUCET_SECRET_KEY: ${FAUCET_SECRET_KEY:?FAUCET_SECRET_KEY is required}
       VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?VAULT_MASTER_KEY is required}
       FAUCET_LAMPORTS: ${FAUCET_LAMPORTS:-100000000}
+    expose:
+      - "3100"
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3100}:3100"
     depends_on:
       db:
         condition: service_healthy
@@ -31,7 +38,7 @@ services:
       - "traefik.http.routers.the-vault-web.rule=Host(`${VAULT_DOMAIN}`)"
       - "traefik.http.routers.the-vault-web.entrypoints=websecure"
       - "traefik.http.routers.the-vault-web.tls.certResolver=letsencrypt"
-      - "traefik.http.services.the-vault-web.loadbalancer.server.port=3000"
+      - "traefik.http.services.the-vault-web.loadbalancer.server.port=3100"
 
   db:
     image: postgres:17-alpine
