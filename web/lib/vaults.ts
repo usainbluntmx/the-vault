@@ -23,6 +23,12 @@ export type Vault = {
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
+/** Must mirror CLEAR_BONUS_MULT in the program: first clear pays entry × this. */
+export const CLEAR_BONUS_MULT = 2;
+export function clearBonusLamports(v: Pick<Vault, "entryLamports">): number {
+  return v.entryLamports * CLEAR_BONUS_MULT;
+}
+
 /** Modifier bits, same values as `constants.rs`. */
 export const MOD_HIDDEN_LOOT = 1 << 0;
 export const MOD_HOLD_DRAIN = 1 << 1;
@@ -57,7 +63,8 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Tutorial vault: cheap orders, no tricks.",
       "Every order (open or close) burns 5 seconds.",
-      "Bank 1.00× to clear. Payout caps at 1.10×.",
+      "Loot is your equity: starts at 1,000 and moves with the price.",
+      "Payout = entry × loot ÷ 1,000. Clear at 1.00×; cap 1.10×.",
     ],
   },
   {
@@ -75,7 +82,8 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Few orders fit before the clock dies.",
       "Each order burns 10 seconds; up to 3× leverage.",
-      "Clear at 1.05×. Payout caps at 1.50×.",
+      "Loot is your equity: moves up and down with the price while you hold.",
+      "Payout = entry × loot ÷ 1,000. Clear at 1.05×; cap 1.50×.",
     ],
   },
   {
@@ -94,7 +102,8 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Trades BTC. While a position is open your loot reads ???.",
       "Close the position to reveal your equity.",
-      "Up to 5× leverage. Clear at 1.05×; cap 2.00×.",
+      "Up to 5× leverage. Payout = entry × loot ÷ 1,000.",
+      "Clear at 1.05×; cap 2.00×.",
     ],
   },
   {
@@ -113,7 +122,8 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Trades ETH. Every second holding a position burns 1 extra second.",
       "Close early to stop the bleed.",
-      "Up to 5× leverage. Clear at 1.05×; cap 2.00×.",
+      "Up to 5× leverage. Payout = entry × loot ÷ 1,000.",
+      "Clear at 1.05×; cap 2.00×.",
     ],
   },
   {
@@ -133,7 +143,8 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Everything at once: hidden loot and holding drain.",
       "Orders burn 8s; each second held burns 1 more.",
-      "Up to 10× leverage. Clear at 1.10×; cap 3.00×.",
+      "Up to 10× leverage. Payout = entry × loot ÷ 1,000.",
+      "Clear at 1.10×; cap 3.00×.",
     ],
   },
   {

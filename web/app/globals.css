@@ -2014,3 +2014,109 @@ button {
     min-height: 34px;
   }
 }
+
+/* ---------------------- result ledger + season strip ---------------------- */
+
+.ledger {
+  width: 100%;
+  max-width: 340px;
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  animation: rise 0.4s 0.3s both;
+}
+
+.ledger div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ledger dt {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+}
+
+.ledger dd {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.ledger .bonus dt,
+.ledger .bonus dd {
+  color: var(--acid);
+}
+
+.ledger .net dt {
+  color: var(--ink);
+}
+
+.ledger .net.up dd {
+  color: var(--acid);
+}
+
+.ledger .net.down dd {
+  color: var(--alarm);
+}
+
+.season {
+  width: 100%;
+  max-width: 560px;
+  display: grid;
+  grid-template-columns: 1.3fr 0.8fr 1.1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+  animation: rise 0.36s 0.04s both;
+}
+
+.season > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(11, 16, 24, 0.62);
+}
+
+.season .k {
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+}
+
+.season .v {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.door-bonus {
+  margin-top: 12px;
+  color: var(--acid);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-align: center;
+}
+
+@media (max-height: 620px) {
+  .door-bonus {
+    margin-top: 8px;
+    font-size: 10px;
+  }
+  .ledger {
+    margin-top: 10px;
+  }
+  .ledger div {
+    padding: 5px 2px;
+  }
+}

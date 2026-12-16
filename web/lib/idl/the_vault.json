@@ -1348,6 +1348,10 @@
             "type": "u64"
           },
           {
+            "name": "bonus",
+            "type": "u64"
+          },
+          {
             "name": "equity",
             "type": "i64"
           },

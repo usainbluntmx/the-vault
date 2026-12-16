@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/session";
 import { ChainError, settleRun, userKeypair } from "@/lib/server/chain";
+import { addRunStats } from "@/lib/server/users";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export async function POST(req: Request) {
     if (nonce === null) return NextResponse.json({ error: "bad_request" }, { status: 400 });
     const player = userKeypair(user.secret_enc);
     const result = await settleRun(player, nonce);
+    await addRunStats(user.id, result.paid, result.entryFee).catch((e) => console.error("stats", e));
     return NextResponse.json(result);
   } catch (e) {
     if (e instanceof ChainError) {

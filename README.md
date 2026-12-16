@@ -32,6 +32,10 @@ docker-compose.yml    web + postgres, Traefik labels for Dokploy
   state write and the magic-program CPI in the same instruction with
   `ExternalAccountDataModified`); `settle` on base pays from the house and
   writes `PlayerProgress`.
+- First clear of each vault pays a one-time bonus of `2 × entry_fee` from the
+  house on top of the payout (program `CLEAR_BONUS_MULT`, once per vault per
+  player). Loot is run equity, not a wallet balance: payout = entry × equity ÷
+  1,000, capped by the vault.
 - Vaults are data (`VaultConfig`), not code: `init_vault` creates a row and
   `update_vault` (authority only) retunes it; live runs keep the numbers they
   started with.
@@ -87,8 +91,14 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
 - `components/Game.tsx` — live price from the ER feed (420 ms poll in a run),
   session key held in the browser for `open_position` / `close_position` /
   `commit_run`, no wallet popup.
-- `components/DoorScreen.tsx` — vault door: `TRADES <asset> · USD` plus a
-  DYNAMICS block with the vault's own rules (`brief` in `lib/vaults.ts`).
+- `components/DoorScreen.tsx` — vault door: `TRADES <asset> · USD`, a DYNAMICS
+  block with the vault's own rules (`brief` in `lib/vaults.ts`) and the
+  first-clear bonus line.
+- `components/ResultScreen.tsx` — ledger: ENTRY / PAYOUT / FIRST CLEAR BONUS /
+  NET, using the amounts the house actually paid on chain.
+- `components/Game.tsx` — if EXTRACT loses the clock race on chain (tapped with
+  ~1 s left), it falls back to `lockdown` + `settle` so the run ends as LOCKED
+  with its result screen instead of a dead-end error.
 - `components/Guide.tsx` — first-run how-to-play sheet (`localStorage`
   `vault_guide_v1`), reopenable from `HOW TO PLAY` on the map.
 - `components/WalletChip.tsx` — wallet address (truncated, tap to copy) + SOL

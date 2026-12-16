@@ -228,7 +228,18 @@ export async function waitUndelegated(player: PublicKey, nonce: bigint, timeoutM
 export async function settleRun(
   player: Keypair,
   nonce: bigint,
-): Promise<{ sig: string; payout: number; cleared: boolean; best: number; runs: number; status: string; equity: number }> {
+): Promise<{
+  sig: string;
+  paid: number;
+  payout: number;
+  bonus: number;
+  entryFee: number;
+  cleared: boolean;
+  best: number;
+  runs: number;
+  status: string;
+  equity: number;
+}> {
   const connection = baseConnection();
   const run = await waitUndelegated(player.publicKey, nonce);
   const program = programFor(connection, player);
@@ -237,6 +248,15 @@ export async function settleRun(
 
   const runAccount: any = await program.account.run.fetch(run);
   const status = Object.keys(runAccount.status)[0];
+  const vaultId = Number(runAccount.vaultId);
+  const entryFee = Number(runAccount.entryFee);
+  let wasCleared = false;
+  try {
+    const before: any = await program.account.playerProgress.fetch(progress);
+    wasCleared = ((Number(before.cleared) >> vaultId) & 1) === 1;
+  } catch {
+    wasCleared = false;
+  }
   const houseBefore = await connection.getBalance(house);
 
   const sig = await send(
@@ -252,11 +272,17 @@ export async function settleRun(
   );
   const houseAfter = await connection.getBalance(house);
   const progressAccount: any = await program.account.playerProgress.fetch(progress);
-  const id = Number(runAccount.vaultId);
+  const id = vaultId;
   const cleared = ((Number(progressAccount.cleared) >> id) & 1) === 1;
+  const paid = Math.max(0, houseBefore - houseAfter);
+  // Must mirror CLEAR_BONUS_MULT in the program.
+  const bonus = cleared && !wasCleared ? entryFee * 2 : 0;
   return {
     sig,
-    payout: Math.max(0, houseBefore - houseAfter),
+    paid,
+    payout: paid,
+    bonus,
+    entryFee,
     cleared,
     best: Number(progressAccount.best[id] ?? 0),
     runs: Number(progressAccount.runs ?? 0),

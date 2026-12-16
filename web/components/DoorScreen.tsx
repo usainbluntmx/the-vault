@@ -1,7 +1,7 @@
 "use client";
 
-import { bestMultiplier } from "@/lib/game";
-import type { Vault } from "@/lib/vaults";
+import { bestMultiplier, formatSol } from "@/lib/game";
+import { clearBonusLamports, type Vault } from "@/lib/vaults";
 import WalletChip from "./WalletChip";
 
 type Props = {
@@ -55,6 +55,10 @@ export default function DoorScreen({ vault, best, address, lamports, onEnter, on
             <dd>{vault.entry.toFixed(2)} SOL</dd>
           </div>
         </dl>
+
+        <p className="door-bonus mono">
+          FIRST CLEAR BONUS +{formatSol(clearBonusLamports(vault) / 1e9)}
+        </p>
 
         <WalletChip address={address} lamports={lamports} />
 

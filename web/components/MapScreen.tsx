@@ -10,9 +10,13 @@ type Props = {
   progress: Progress;
   address?: string;
   lamports?: number;
+  stats?: { banked: number; spent: number };
+  runs?: number;
   onPick: (vault: Vault) => void;
   onGuide: () => void;
 };
+
+const RANKS = ["ROOKIE", "THIEF", "CRACKSMAN", "SAFECRACKER", "MASTER THIEF", "VAULT LEGEND"];
 
 function Skull({ on }: { on: boolean }) {
   return (
@@ -34,7 +38,17 @@ function Skull({ on }: { on: boolean }) {
   );
 }
 
-export default function MapScreen({ progress, address, lamports, onPick, onGuide }: Props) {
+export default function MapScreen({
+  progress,
+  address,
+  lamports,
+  stats,
+  onPick,
+  onGuide,
+}: Props) {
+  const clearedCount = progress.cleared.length;
+  const rank = RANKS[Math.min(clearedCount, RANKS.length - 1)];
+  const bankedSol = ((stats?.banked ?? 0) / 1e9).toFixed(3);
   return (
     <main className="shell">
       <header className="topbar">
@@ -46,6 +60,21 @@ export default function MapScreen({ progress, address, lamports, onPick, onGuide
         </div>
         <WalletChip address={address} lamports={lamports} />
       </header>
+
+      <section className="season" aria-label="Season progress">
+        <div>
+          <span className="k">RANK</span>
+          <span className="v">{rank}</span>
+        </div>
+        <div>
+          <span className="k">CLEARED</span>
+          <span className="v mono">{clearedCount}/5</span>
+        </div>
+        <div>
+          <span className="k">BANKED</span>
+          <span className="v mono">{bankedSol} SOL</span>
+        </div>
+      </section>
 
       <section className="map" aria-label="Vault map">
         {VAULTS.map((vault) => {

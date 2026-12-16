@@ -51,6 +51,10 @@ pub const PROGRESS_SPACE: usize = 112;
 /// the rollup. ER transactions are free; this only covers the base account.
 pub const SESSION_FUNDING: u64 = 2_000_000;
 
+/// First clear of a vault pays `entry_fee * CLEAR_BONUS_MULT` on top of the
+/// normal payout, once per vault per player, funded by the house.
+pub const CLEAR_BONUS_MULT: u64 = 2;
+
 /// Hard bounds for vault parameters.
 pub const MIN_DURATION_SECS: i64 = 15;
 pub const MAX_DURATION_SECS: i64 = 900;

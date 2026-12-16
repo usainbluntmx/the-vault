@@ -8,10 +8,10 @@ type Props = {
 };
 
 const STEPS = [
-  { n: "01", t: "PICK A VAULT", d: "Five vaults, one rule each. Pick the one you can read." },
+  { n: "01", t: "PICK A VAULT", d: "Each vault has one rule, one asset and its own clock." },
   { n: "02", t: "LONG OR SHORT", d: "Every order burns clock. Closing early saves seconds." },
-  { n: "03", t: "EXTRACT TO BANK", d: "Tap EXTRACT before the clock hits zero. Payout is your entry × the move." },
-  { n: "04", t: "KEEP THE LOOT", d: "Clock runs out or you get liquidated, the house keeps the entry." },
+  { n: "03", t: "LOOT MOVES", d: "Loot is your run's equity: starts at 1,000 and follows the price while you hold." },
+  { n: "04", t: "EXTRACT TO BANK", d: "Payout = entry × loot ÷ 1,000. Extract before zero; if the vault locks, the entry stays with the house." },
 ];
 
 export default function Guide({ open, onClose }: Props) {
@@ -49,7 +49,7 @@ export default function Guide({ open, onClose }: Props) {
         </ol>
 
         <p className="guide-note mono">
-          YOUR WALLET IS CREATED AT SIGNUP WITH 0.1 SOL OF TEST MONEY. TAP IT TO COPY.
+          LOOT DOES NOT CARRY OVER: EXTRACTED SOL LANDS IN YOUR WALLET. FIRST CLEAR OF EACH VAULT PAYS A BONUS OF 2× ENTRY.
         </p>
         </div>
 

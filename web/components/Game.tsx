@@ -30,7 +30,16 @@ type Screen =
   | { kind: "map" }
   | { kind: "door"; vault: Vault }
   | { kind: "run"; vault: Vault; ctx: RunView }
-  | { kind: "result"; vault: Vault; run: Run; cleared: boolean; best: number };
+  | {
+      kind: "result";
+      vault: Vault;
+      run: Run;
+      cleared: boolean;
+      best: number;
+      paid: number;
+      bonus: number;
+      entry: number;
+    };
 
 const ERROR_TEXT: Record<string, string> = {
   unauth: "SESSION EXPIRED",
@@ -42,6 +51,9 @@ const ERROR_TEXT: Record<string, string> = {
   tx_failed: "TRANSACTION FAILED",
   vault_missing: "VAULT NOT FOUND",
   bad_session: "BAD SESSION KEY",
+  locked: "THE CLOCK RAN OUT",
+  already_settled: "ALREADY SETTLED",
+  run_not_open: "RUN CLOSED",
   faucet_failed: "FAUCET FAILED",
   already_funded: "ALREADY FUNDED",
   network: "NO SIGNAL",
@@ -215,7 +227,16 @@ export default function Game() {
       endReason: extracted ? "manual" : ctx.deadline <= Date.now() ? "time" : "liquidation",
     };
     const best = s.best / 1e9;
-    setScreen({ kind: "result", vault, run, cleared: s.cleared, best });
+    setScreen({
+      kind: "result",
+      vault,
+      run,
+      cleared: s.cleared,
+      best,
+      paid: s.paid ?? s.payout ?? 0,
+      bonus: s.bonus ?? 0,
+      entry: s.entryFee ?? vault.entryLamports,
+    });
     setProgress((p) => ({
       best: { ...p.best, [vault.id]: Math.max(p.best[vault.id] ?? 0, best) },
       cleared:
@@ -244,10 +265,18 @@ export default function Game() {
   async function extract() {
     if (screen.kind !== "run" || busy) return;
     setBusy(true);
+    const { vault, ctx } = screen;
     try {
-      await finish(() => liveExtract(screen.ctx), screen.vault, screen.ctx);
+      await finish(() => liveExtract(ctx), vault, ctx);
     } catch (e) {
-      fail(e);
+      // Clock race: EXTRACT tapped with ~1s left can land after the deadline.
+      // The chain refuses the extract; settle the run as locked instead of
+      // leaving the player on a dead end.
+      try {
+        await finish(() => liveLockdown(ctx), vault, ctx);
+      } catch {
+        fail(e);
+      }
     } finally {
       setBusy(false);
     }
@@ -304,6 +333,8 @@ export default function Game() {
         progress={progress}
         address={me.address}
         lamports={me.balance}
+        stats={me.stats}
+        runs={me.progress?.runs}
         onPick={(vault) => setScreen({ kind: "door", vault })}
         onGuide={() => setGuide(true)}
       />
@@ -342,6 +373,9 @@ export default function Game() {
         run={screen.run}
         cleared={screen.cleared}
         best={screen.best}
+        paid={screen.paid}
+        bonus={screen.bonus}
+        entry={screen.entry}
         onRetry={() => enter(screen.vault)}
         onMap={() => setScreen({ kind: "map" })}
       />

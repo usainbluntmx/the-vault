@@ -75,6 +75,7 @@ pub struct Settled {
     pub run: Pubkey,
     pub player: Pubkey,
     pub payout: u64,
+    pub bonus: u64,
     pub equity: i64,
     pub cleared: bool,
 }
@@ -471,15 +472,34 @@ pub mod the_vault {
             0
         };
 
-        if payout > 0 {
+        let cleared = run.status == RunStatus::Extracted
+            && (run.equity_at_end as u128) * 10_000
+                >= (run.bankroll as u128) * (run.clear_bps as u128);
+        let idx = run.vault_id as usize;
+
+        // The first clear of a vault pays a one-time bonus on top of the payout.
+        let already_cleared = {
+            let p = &ctx.accounts.progress;
+            p.player != Pubkey::default()
+                && idx < MAX_VAULTS
+                && (p.cleared & (1u16 << idx)) != 0
+        };
+        let bonus: u64 = if cleared && !already_cleared {
+            run.entry_fee.saturating_mul(CLEAR_BONUS_MULT)
+        } else {
+            0
+        };
+        let total = payout.checked_add(bonus).ok_or(VaultError::MathOverflow)?;
+
+        if total > 0 {
             require!(
-                ctx.accounts.house.lamports() >= payout,
+                ctx.accounts.house.lamports() >= total,
                 VaultError::HouseUnderfunded
             );
             let ix = system_instruction::transfer(
                 &ctx.accounts.house.key(),
                 ctx.accounts.player.key,
-                payout,
+                total,
             );
             invoke_signed(
                 &ix,
@@ -492,17 +512,12 @@ pub mod the_vault {
             )?;
         }
 
-        let cleared = run.status == RunStatus::Extracted
-            && (run.equity_at_end as u128) * 10_000
-                >= (run.bankroll as u128) * (run.clear_bps as u128);
-
         let progress = &mut ctx.accounts.progress;
         if progress.player == Pubkey::default() {
             progress.player = run.player;
             progress.bump = ctx.bumps.progress;
         }
         progress.runs = progress.runs.saturating_add(1);
-        let idx = run.vault_id as usize;
         if idx < MAX_VAULTS {
             if cleared {
                 progress.cleared |= 1u16 << idx;
@@ -516,6 +531,7 @@ pub mod the_vault {
             run: ctx.accounts.run.key(),
             player: run.player,
             payout,
+            bonus,
             equity: run.equity_at_end,
             cleared,
         });

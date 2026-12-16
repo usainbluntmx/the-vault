@@ -32,6 +32,7 @@ export type Me = {
   address?: string;
   balance?: number;
   funded?: boolean;
+  stats?: { banked: number; spent: number };
   progress?: { best: number[]; cleared: number; runs: number };
 };
 
@@ -208,7 +209,13 @@ async function commitRun(ctx: RunView): Promise<void> {
 
 export type SettleResult = {
   sig: string;
+  /** Total lamports the house paid out (base payout + bonus). */
+  paid: number;
+  /** Same as `paid`; kept for older callers. */
   payout: number;
+  /** One-time first-clear bonus included in `paid`. */
+  bonus: number;
+  entryFee: number;
   cleared: boolean;
   best: number;
   runs: number;

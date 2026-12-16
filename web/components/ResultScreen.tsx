@@ -8,6 +8,12 @@ type Props = {
   run: Run;
   cleared: boolean;
   best: number;
+  /** Lamports the house actually paid (payout + bonus). */
+  paid: number;
+  /** Lamports of the first-clear bonus included in `paid`. */
+  bonus: number;
+  /** Lamports the player paid to enter. */
+  entry: number;
   onRetry: () => void;
   onMap: () => void;
 };
@@ -23,11 +29,19 @@ export default function ResultScreen({
   run,
   cleared,
   best,
+  paid,
+  bonus,
+  entry,
   onRetry,
   onMap,
 }: Props) {
   const outcome = outcomeOf(run, vault);
   const extracted = outcome.status === "extracted";
+  const paidSol = paid / 1e9;
+  const bonusSol = bonus / 1e9;
+  const entrySol = entry / 1e9;
+  const baseSol = Math.max(0, paidSol - bonusSol);
+  const net = paidSol - entrySol;
 
   return (
     <main className="result">
@@ -39,15 +53,37 @@ export default function ResultScreen({
         {outcome.multiplier.toFixed(2)}×
       </div>
 
-      <div className="payout mono">
-        {extracted ? formatSol(outcome.payout) : "0.000 SOL"}
-      </div>
+      <div className="payout mono">{extracted ? formatSol(paidSol) : "0.0000 SOL"}</div>
 
       <p className="reason">
         {REASON[outcome.reason] ?? ""} · {formatCredits(outcome.equity)} LOOT
       </p>
 
       {cleared && <div className="badge">VAULT CLEARED</div>}
+
+      <dl className="ledger mono">
+        <div>
+          <dt>ENTRY</dt>
+          <dd>−{formatSol(entrySol)}</dd>
+        </div>
+        <div>
+          <dt>PAYOUT</dt>
+          <dd>+{formatSol(baseSol)}</dd>
+        </div>
+        {bonus > 0 && (
+          <div className="bonus">
+            <dt>FIRST CLEAR BONUS</dt>
+            <dd>+{formatSol(bonusSol)}</dd>
+          </div>
+        )}
+        <div className={`net ${net >= 0 ? "up" : "down"}`}>
+          <dt>NET</dt>
+          <dd>
+            {net >= 0 ? "+" : "−"}
+            {formatSol(Math.abs(net))}
+          </dd>
+        </div>
+      </dl>
 
       <div className="actions">
         <button type="button" className="cta" onClick={onRetry}>

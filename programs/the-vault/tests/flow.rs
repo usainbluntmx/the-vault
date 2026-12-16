@@ -376,8 +376,13 @@ fn settle_above_clear_pays_the_cap_and_marks_progress() {
     must(&mut h.svm, &h.player, settle_ix(&h.player.pubkey(), h.nonce), &[]);
 
     // payout = min(entry * 1200 / 1000, entry * 11000 / 10000) = 11_000_000
+    // plus the one-time first-clear bonus (2 * entry).
     let house_after = h.svm.get_balance(&h.house).unwrap();
-    assert_eq!(house_before - house_after, 11_000_000, "capped payout");
+    assert_eq!(
+        house_before - house_after,
+        11_000_000 + 2 * ENTRY,
+        "capped payout + first-clear bonus"
+    );
 
     let acc = h.svm.get_account(&progress_pda(&h.player.pubkey())).expect("progress");
     let p = PlayerProgress::try_deserialize(&mut &acc.data[..]).unwrap();
@@ -387,6 +392,51 @@ fn settle_above_clear_pays_the_cap_and_marks_progress() {
     assert_eq!(p.best[0], 1_200 * FIXED);
 
     assert!(h.svm.get_account(&h.run).is_none(), "run is closed after settle");
+}
+
+#[test]
+fn first_clear_bonus_is_paid_once() {
+    let mut h = setup();
+
+    force_run(&mut h, |r| {
+        r.status = RunStatus::Extracted;
+        r.equity_at_end = 1_200 * FIXED as i64;
+    });
+    let before_first = h.svm.get_balance(&h.house).unwrap();
+    must(&mut h.svm, &h.player, settle_ix(&h.player.pubkey(), h.nonce), &[]);
+    let before_second = h.svm.get_balance(&h.house).unwrap();
+    assert_eq!(
+        before_first - before_second,
+        11_000_000 + 2 * ENTRY,
+        "first clear pays the bonus"
+    );
+
+    let nonce2 = 2u64;
+    must(
+        &mut h.svm,
+        &h.player,
+        start_run_ix(&h.player.pubkey(), &h.vault, &h.session.pubkey(), 0, nonce2),
+        &[],
+    );
+    let before_second_settle = h.svm.get_balance(&h.house).unwrap();
+    let run2 = run_pda(&h.player.pubkey(), nonce2);
+    {
+        let mut acc = h.svm.get_account(&run2).expect("run2 account");
+        let mut run = Run::try_deserialize(&mut &acc.data[..]).unwrap();
+        run.status = RunStatus::Extracted;
+        run.equity_at_end = 1_200 * FIXED as i64;
+        let mut buf = Vec::new();
+        run.try_serialize(&mut buf).unwrap();
+        acc.data = buf;
+        h.svm.set_account(run2, acc).unwrap();
+    }
+    must(&mut h.svm, &h.player, settle_ix(&h.player.pubkey(), nonce2), &[]);
+    let after_second = h.svm.get_balance(&h.house).unwrap();
+    assert_eq!(
+        before_second_settle - after_second,
+        11_000_000,
+        "a repeat clear pays the payout only"
+    );
 }
 
 #[test]
