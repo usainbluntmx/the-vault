@@ -36,6 +36,14 @@ docker-compose.yml    web + postgres, Traefik labels for Dokploy
   house on top of the payout (program `CLEAR_BONUS_MULT`, once per vault per
   player). Loot is run equity, not a wallet balance: payout = entry × equity ÷
   1,000, capped by the vault.
+- Leverage caps per vault: The Till 2×, The Fuse 5×, The Fog 8×, The Leak 8×,
+  The Auditor 20× (`MAX_LEVERAGE = 20`). Chips in a run come from the run's
+  `max_leverage`.
+- **The Forge (vault 5, `M_CUSTOM`)** unlocks after clearing The Auditor. Its
+  `start_run_custom` lets the player pick leverage (1–20×), entry fee
+  (0.01/0.02/0.05 SOL) and duration (30–180s); the program bounds the ranges,
+  mirrors the unlock check from `PlayerProgress`, and the API only accepts the
+  listed values.
 - Vaults are data (`VaultConfig`), not code: `init_vault` creates a row and
   `update_vault` (authority only) retunes it; live runs keep the numbers they
   started with.

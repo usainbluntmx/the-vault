@@ -18,6 +18,10 @@ export type Vault = {
   brief?: string[];
   hiddenLoot?: boolean;
   holdDrain?: boolean;
+  /** CUSTOM: the player picks leverage, entry fee and clock length per run. */
+  custom?: boolean;
+  /** Vault id that must be cleared before this one unlocks (client gate; the program checks it too). */
+  requires?: number;
   locked?: boolean;
 };
 
@@ -32,13 +36,29 @@ export function clearBonusLamports(v: Pick<Vault, "entryLamports">): number {
 /** Modifier bits, same values as `constants.rs`. */
 export const MOD_HIDDEN_LOOT = 1 << 0;
 export const MOD_HOLD_DRAIN = 1 << 1;
+export const MOD_CUSTOM = 1 << 2;
+
+/** CUSTOM vault (id 5) choices. The program bounds these ranges too. */
+export const CUSTOM_LEVERAGES = [1, 2, 5, 10, 20] as const;
+export const CUSTOM_ENTRIES = [10_000_000, 20_000_000, 50_000_000] as const;
+export const CUSTOM_DURATIONS = [30, 60, 90, 120, 180] as const;
+
+export type CustomConfig = {
+  leverage: number;
+  durationSecs: number;
+  entryLamports: number;
+};
 
 /** Extra seconds burnt per second held in a `HOLD_DRAIN` vault (matches `hold_drain_secs`). */
 export const HOLD_DRAIN_SECS = 1;
 
 /** On-chain `modifiers` byte for a vault row. */
-export function modifiersOf(vault: Pick<Vault, "hiddenLoot" | "holdDrain">): number {
-  return (vault.hiddenLoot ? MOD_HIDDEN_LOOT : 0) | (vault.holdDrain ? MOD_HOLD_DRAIN : 0);
+export function modifiersOf(vault: Pick<Vault, "hiddenLoot" | "holdDrain" | "custom">): number {
+  return (
+    (vault.hiddenLoot ? MOD_HIDDEN_LOOT : 0) |
+    (vault.holdDrain ? MOD_HOLD_DRAIN : 0) |
+    (vault.custom ? MOD_CUSTOM : 0)
+  );
 }
 
 /**
@@ -56,7 +76,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 1,
     duration: 90,
     cost: 5,
-    leverage: 1,
+    leverage: 2,
     entryLamports: 10_000_000,
     capBps: 11_000,
     clearBps: 10_000,
@@ -75,7 +95,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 1,
     duration: 70,
     cost: 10,
-    leverage: 3,
+    leverage: 5,
     entryLamports: 10_000_000,
     capBps: 15_000,
     clearBps: 10_500,
@@ -94,7 +114,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 2,
     duration: 100,
     cost: 6,
-    leverage: 5,
+    leverage: 8,
     entryLamports: 10_000_000,
     capBps: 20_000,
     clearBps: 10_500,
@@ -114,7 +134,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 2,
     duration: 90,
     cost: 5,
-    leverage: 5,
+    leverage: 8,
     entryLamports: 20_000_000,
     capBps: 20_000,
     clearBps: 10_500,
@@ -134,7 +154,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 3,
     duration: 80,
     cost: 8,
-    leverage: 10,
+    leverage: 20,
     entryLamports: 20_000_000,
     capBps: 30_000,
     clearBps: 11_000,
@@ -149,17 +169,24 @@ const SEEDS: Omit<Vault, "entry">[] = [
   },
   {
     id: 5,
-    name: "The Dark Pool",
-    asset: "?",
-    rule: "SEASON TWO",
+    name: "The Forge",
+    asset: "SOL",
+    rule: "YOU SET THE TERMS",
     skulls: 3,
-    duration: 0,
-    cost: 0,
-    leverage: 0,
-    entryLamports: 0,
-    capBps: 0,
-    clearBps: 0,
-    locked: true,
+    duration: 60,
+    cost: 5,
+    leverage: 20,
+    entryLamports: 10_000_000,
+    capBps: 20_000,
+    clearBps: 10_000,
+    custom: true,
+    requires: 4,
+    brief: [
+      "You choose the leverage, the entry and the clock.",
+      "Bigger leverage moves the loot faster; the entry is your stake.",
+      "Payout = entry × loot ÷ 1,000, cap 2.00×.",
+      "Clear at 1.00×: the first clear pays a bonus of 2× entry.",
+    ],
   },
   {
     id: 6,
@@ -182,10 +209,17 @@ export const VAULTS: Vault[] = SEEDS.map((seed) => ({
   entry: seed.entryLamports / LAMPORTS_PER_SOL,
 }));
 
-export function leverageOptions(vault: Vault): number[] {
-  const max = vault.leverage;
+/** Leverage chips for a vault whose max leverage is `max`. */
+export function leverageOptionsFor(max: number): number[] {
   if (max <= 1) return [1];
+  if (max === 2) return [1, 2];
   if (max <= 3) return [1, 2, 3];
-  if (max <= 5) return [1, 3, 5];
-  return [2, 5, 10];
+  if (max <= 5) return [1, 2, 3, 5];
+  if (max <= 8) return [2, 5, 8];
+  if (max <= 10) return [2, 5, 10];
+  return [2, 5, 10, max];
+}
+
+export function leverageOptions(vault: Vault): number[] {
+  return leverageOptionsFor(vault.leverage);
 }

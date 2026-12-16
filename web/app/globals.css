@@ -2172,3 +2172,47 @@ button {
     font-size: 12px;
   }
 }
+
+/* ----------------------------- custom vault ------------------------------- */
+
+.custom {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 2px 2px;
+  border-top: 1px solid var(--line);
+  animation: rise 0.36s 0.08s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+.custom-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.custom-k {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+}
+
+.custom .lev {
+  flex-wrap: wrap;
+}
+
+.chip.compact {
+  min-height: 38px;
+  padding: 6px 11px;
+  font-size: 12px;
+}
+
+.chip:disabled {
+  opacity: 0.3;
+}
+
+.custom-warn {
+  color: var(--alarm);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+}

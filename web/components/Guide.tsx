@@ -8,7 +8,7 @@ type Props = {
 };
 
 const STEPS = [
-  { n: "01", t: "PICK A VAULT", d: "Each vault has one rule, one asset and its own clock." },
+  { n: "01", t: "PICK A VAULT", d: "Each vault has one rule and its own clock. Clear The Auditor to unlock The Forge." },
   { n: "02", t: "LONG OR SHORT", d: "Every order burns clock. Closing early saves seconds." },
   { n: "03", t: "LOOT MOVES", d: "Loot is your run's equity: starts at 1,000 and follows the price while you hold." },
   { n: "04", t: "EXTRACT TO BANK", d: "Payout = entry × loot ÷ 1,000. Extract before zero; if the vault locks, the entry stays with the house." },

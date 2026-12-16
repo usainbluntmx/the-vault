@@ -124,8 +124,9 @@ export async function startRun(opts: {
   player: Keypair;
   vaultId: number;
   sessionPubkey: PublicKey;
+  custom?: { leverage: number; durationSecs: number; entryLamports: number };
 }): Promise<{ nonce: string; run: string; erUrl: string; sigStart: string; sigDelegate: string }> {
-  const { player, vaultId, sessionPubkey } = opts;
+  const { player, vaultId, sessionPubkey, custom } = opts;
   const connection = baseConnection();
   const program = programFor(connection, player);
   const vault = vaultPda(vaultId);
@@ -144,18 +145,40 @@ export async function startRun(opts: {
   }
   const nonceBn = new anchor.BN(nonce.toString());
 
-  const sigStart = await send(
-    connection,
-    player,
-    program.methods.startRun(vaultId, nonceBn).accounts({
-      player: player.publicKey,
-      vault,
-      run,
-      session: sessionPubkey,
-      house,
-      systemProgram: SystemProgram.programId,
-    }),
-  );
+  const sigStart = custom
+    ? await send(
+        connection,
+        player,
+        program.methods
+          .startRunCustom(
+            vaultId,
+            nonceBn,
+            custom.leverage,
+            new anchor.BN(custom.durationSecs),
+            new anchor.BN(custom.entryLamports),
+          )
+          .accounts({
+            player: player.publicKey,
+            vault,
+            run,
+            session: sessionPubkey,
+            house,
+            progress: progressPda(player.publicKey),
+            systemProgram: SystemProgram.programId,
+          }),
+      )
+    : await send(
+        connection,
+        player,
+        program.methods.startRun(vaultId, nonceBn).accounts({
+          player: player.publicKey,
+          vault,
+          run,
+          session: sessionPubkey,
+          house,
+          systemProgram: SystemProgram.programId,
+        }),
+      );
 
   const sigDelegate = await send(
     connection,

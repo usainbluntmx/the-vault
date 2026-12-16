@@ -837,6 +837,134 @@
       ]
     },
     {
+      "name": "start_run_custom",
+      "docs": [
+        "BASE. Start a run in a CUSTOM vault: the player picks leverage, entry",
+        "fee and clock length. Bounds live in the program so the house exposure",
+        "stays sane. Only players who already cleared the vault before it (the",
+        "boss) can call this."
+      ],
+      "discriminator": [
+        20,
+        46,
+        42,
+        222,
+        53,
+        89,
+        59,
+        73
+      ],
+      "accounts": [
+        {
+          "name": "player",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault"
+        },
+        {
+          "name": "run",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  117,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "session",
+          "writable": true
+        },
+        {
+          "name": "house",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  117,
+                  115,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "progress",
+          "docs": [
+            "Player progress: the run is only allowed if the previous vault was cleared."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  103,
+                  114,
+                  101,
+                  115,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "player"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "vault_id",
+          "type": "u8"
+        },
+        {
+          "name": "_nonce",
+          "type": "u64"
+        },
+        {
+          "name": "leverage",
+          "type": "u8"
+        },
+        {
+          "name": "duration_secs",
+          "type": "i64"
+        },
+        {
+          "name": "entry_fee",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "update_vault",
       "docs": [
         "BASE. Authority-only retune of a vault (durations, costs, caps, feed).",

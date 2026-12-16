@@ -141,6 +141,62 @@ fn settle_ix(player: &Pubkey, nonce: u64) -> Instruction {
     }
 }
 
+fn start_run_custom_ix(
+    player: &Pubkey,
+    vault: &Pubkey,
+    session: &Pubkey,
+    progress: &Pubkey,
+    vault_id: u8,
+    nonce: u64,
+    leverage: u8,
+    duration_secs: i64,
+    entry_fee: u64,
+) -> Instruction {
+    Instruction {
+        program_id: the_vault::ID,
+        accounts: the_vault::accounts::StartRunCustom {
+            player: *player,
+            vault: *vault,
+            run: run_pda(player, nonce),
+            session: *session,
+            house: house_pda(),
+            progress: *progress,
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+        data: the_vault::instruction::StartRunCustom {
+            vault_id,
+            _nonce: nonce,
+            leverage,
+            duration_secs,
+            entry_fee,
+        }
+        .data(),
+    }
+}
+
+fn seed_progress(h: &mut H, cleared: u16) {
+    let (pda, bump) = Pubkey::find_program_address(
+        &[PROGRESS_SEED, h.player.pubkey().as_ref()],
+        &the_vault::ID,
+    );
+    let prog = PlayerProgress {
+        player: h.player.pubkey(),
+        cleared,
+        best: [0; MAX_VAULTS],
+        runs: 0,
+        bump,
+    };
+    let mut data = Vec::new();
+    prog.try_serialize(&mut data).unwrap();
+    let mut acc = h.svm.get_account(&h.player.pubkey()).unwrap();
+    acc.lamports = 2_000_000;
+    acc.data = data;
+    acc.owner = the_vault::ID;
+    acc.executable = false;
+    h.svm.set_account(pda, acc).unwrap();
+}
+
 fn open_ix(session: &Pubkey, run: &Pubkey, feed: &Pubkey, nonce: u64, side: i8, leverage: u8) -> Instruction {
     Instruction {
         program_id: the_vault::ID,
@@ -437,6 +493,98 @@ fn first_clear_bonus_is_paid_once() {
         11_000_000,
         "a repeat clear pays the payout only"
     );
+}
+
+#[test]
+fn custom_vault_requires_previous_clear_and_checks_bounds() {
+    let mut h = setup();
+    let feed = h.feed;
+    let mut p = params(feed, 60, 5);
+    p.modifiers = M_CUSTOM;
+    p.max_leverage = MAX_LEVERAGE;
+    must(&mut h.svm, &h.player, init_vault_ix(&h.player.pubkey(), 1, p), &[]);
+    let v1 = vault_pda(1);
+    let prog = progress_pda(&h.player.pubkey());
+    let nonce = 7u64;
+
+    // No progress account: the run cannot start.
+    must_fail(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(&h.player.pubkey(), &v1, &h.session.pubkey(), &prog, 1, nonce, 5, 60, ENTRY),
+        &[],
+        "no progress account",
+    );
+
+    // Progress without the previous vault cleared: locked.
+    seed_progress(&mut h, 0);
+    must_fail(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(&h.player.pubkey(), &v1, &h.session.pubkey(), &prog, 1, nonce, 5, 60, ENTRY),
+        &[],
+        "previous vault not cleared",
+    );
+
+    // Previous vault cleared: bounds enforced.
+    seed_progress(&mut h, 1 << 0);
+    must_fail(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(&h.player.pubkey(), &v1, &h.session.pubkey(), &prog, 1, nonce, 5, 10, ENTRY),
+        &[],
+        "duration below the custom minimum",
+    );
+    must_fail(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(&h.player.pubkey(), &v1, &h.session.pubkey(), &prog, 1, nonce, 5, 60, 60_000_000),
+        &[],
+        "entry above the custom maximum",
+    );
+    must_fail(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(&h.player.pubkey(), &v1, &h.session.pubkey(), &prog, 1, nonce, 0, 60, ENTRY),
+        &[],
+        "zero leverage",
+    );
+    must_fail(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(
+            &h.player.pubkey(),
+            &v1,
+            &h.session.pubkey(),
+            &prog,
+            1,
+            nonce,
+            MAX_LEVERAGE + 1,
+            60,
+            ENTRY,
+        ),
+        &[],
+        "leverage above the program maximum",
+    );
+
+    // Valid custom run: the chosen numbers land on the Run.
+    let entry = 20_000_000u64;
+    let house_before = h.svm.get_balance(&h.house).unwrap();
+    must(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(&h.player.pubkey(), &v1, &h.session.pubkey(), &prog, 1, nonce, 10, 120, entry),
+        &[],
+    );
+    let run = run_pda(&h.player.pubkey(), nonce);
+    let acc = h.svm.get_account(&run).expect("custom run");
+    let r = Run::try_deserialize(&mut &acc.data[..]).unwrap();
+    assert_eq!(r.vault_id, 1);
+    assert_eq!(r.max_leverage, 10);
+    assert_eq!(r.entry_fee, entry);
+    assert_eq!(r.deadline - r.start_ts, 120);
+    assert_eq!(r.modifiers & M_CUSTOM, M_CUSTOM);
+    assert_eq!(h.svm.get_balance(&h.house).unwrap(), house_before + entry);
 }
 
 #[test]

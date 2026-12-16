@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
-import { ChainError, startRun, userKeypair } from "@/lib/server/chain";
-import { VAULTS } from "@/lib/vaults";
+import { ChainError, progressFor, startRun, userKeypair } from "@/lib/server/chain";
+import { baseConnection } from "@/lib/program";
+import {
+  CUSTOM_DURATIONS,
+  CUSTOM_ENTRIES,
+  CUSTOM_LEVERAGES,
+  VAULTS,
+  type CustomConfig,
+} from "@/lib/vaults";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +17,11 @@ export async function POST(req: Request) {
   try {
     const user = await currentUser();
     if (!user) return NextResponse.json({ error: "unauth" }, { status: 401 });
-    const body = (await req.json().catch(() => null)) as { vaultId?: unknown; session?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as {
+      vaultId?: unknown;
+      session?: unknown;
+      custom?: unknown;
+    } | null;
     const vaultId = Number(body?.vaultId);
     const session = typeof body?.session === "string" ? body.session : "";
     const vault = VAULTS.find((v) => v.id === vaultId && !v.locked);
@@ -25,7 +36,40 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "bad_session" }, { status: 400 });
     }
     const player = userKeypair(user.secret_enc);
-    const result = await startRun({ player, vaultId, sessionPubkey });
+
+    let custom: CustomConfig | undefined;
+    if (vault.custom) {
+      const raw = (body?.custom ?? null) as {
+        leverage?: unknown;
+        durationSecs?: unknown;
+        entryLamports?: unknown;
+      } | null;
+      const leverage = Number(raw?.leverage);
+      const durationSecs = Number(raw?.durationSecs);
+      const entryLamports = Number(raw?.entryLamports);
+      if (
+        !(CUSTOM_LEVERAGES as readonly number[]).includes(leverage) ||
+        !(CUSTOM_DURATIONS as readonly number[]).includes(durationSecs) ||
+        !(CUSTOM_ENTRIES as readonly number[]).includes(entryLamports)
+      ) {
+        return NextResponse.json({ error: "bad_custom" }, { status: 400 });
+      }
+      if (vault.requires != null) {
+        const prog = await progressFor(player.publicKey);
+        if (!prog || ((prog.cleared >> vault.requires) & 1) !== 1) {
+          return NextResponse.json({ error: "locked" }, { status: 403 });
+        }
+      }
+      const balance = await baseConnection()
+        .getBalance(player.publicKey)
+        .catch(() => 0);
+      if (balance < entryLamports + 5_000_000) {
+        return NextResponse.json({ error: "low_balance" }, { status: 400 });
+      }
+      custom = { leverage, durationSecs, entryLamports };
+    }
+
+    const result = await startRun({ player, vaultId, sessionPubkey, custom });
     return NextResponse.json({ ...result, feed: vault.asset });
   } catch (e) {
     if (e instanceof ChainError) {

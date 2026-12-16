@@ -20,6 +20,7 @@ export type Run = {
   /** Payout cap in bps of the bankroll (11000 = 1.10x), same unit as on-chain. */
   capBps: number;
   clearBps: number;
+  maxLeverage: number;
   trades: number;
   equityAtEnd: number;
   endReason?: EndReason;
@@ -52,6 +53,7 @@ export function createRun(vault: Vault, now = Date.now()): Run {
     drain: vault.holdDrain ? 1 : 0,
     capBps: vault.capBps,
     clearBps: vault.clearBps,
+    maxLeverage: vault.leverage,
     trades: 0,
     equityAtEnd: 0,
   };

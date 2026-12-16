@@ -14,13 +14,15 @@ pub const FIXED: u64 = 1_000_000_000;
 pub const MAX_VAULTS: usize = 8;
 
 /// Leverage is 1..=MAX_LEVERAGE
-pub const MAX_LEVERAGE: u8 = 10;
+pub const MAX_LEVERAGE: u8 = 20;
 
 /// Vault modifiers. Data, not code: a new combination is a new row.
 /// HIDDEN_LOOT: the HUD does not render equity, only the price.
 /// HOLD_DRAIN: every second with an open position also burns clock.
 pub const M_HIDDEN_LOOT: u8 = 1 << 0;
 pub const M_HOLD_DRAIN: u8 = 1 << 1;
+/// CUSTOM: the player picks leverage, entry fee and clock length at start_run_custom.
+pub const M_CUSTOM: u8 = 1 << 2;
 
 /// Maximum accepted age of an oracle update, in seconds.
 pub const MAX_PRICE_AGE_SECS: i64 = 120;
@@ -50,6 +52,13 @@ pub const PROGRESS_SPACE: usize = 112;
 /// Lamports handed to the session keypair so it can be the fee payer inside
 /// the rollup. ER transactions are free; this only covers the base account.
 pub const SESSION_FUNDING: u64 = 2_000_000;
+
+/// Bounds for a CUSTOM vault run. Keeps the house's worst-case payout bounded:
+/// 50_000_000 lamports entry * 2x cap = 0.10 SOL, plus the one-time clear bonus.
+pub const CUSTOM_MIN_DURATION_SECS: i64 = 30;
+pub const CUSTOM_MAX_DURATION_SECS: i64 = 180;
+pub const CUSTOM_MIN_ENTRY: u64 = 10_000_000;
+pub const CUSTOM_MAX_ENTRY: u64 = 50_000_000;
 
 /// First clear of a vault pays `entry_fee * CLEAR_BONUS_MULT` on top of the
 /// normal payout, once per vault per player, funded by the house.

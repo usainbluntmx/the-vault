@@ -12,7 +12,7 @@ import {
   type Run,
   type Side,
 } from "@/lib/game";
-import { leverageOptions, type Vault } from "@/lib/vaults";
+import { leverageOptionsFor, type Vault } from "@/lib/vaults";
 
 type Props = {
   vault: Vault;
@@ -74,7 +74,7 @@ export default function RunScreen({
 }: Props) {
   const now = useNow(100);
   const fired = useRef(false);
-  const options = leverageOptions(vault);
+  const options = leverageOptionsFor(run.maxLeverage);
   const [leverage, setLeverage] = useState(options[0]);
 
   const shownPrice = useSmoothValue(price);

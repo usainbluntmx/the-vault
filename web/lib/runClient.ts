@@ -4,7 +4,7 @@ import * as anchor from "@anchor-lang/core";
 import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import { MAGIC_CONTEXT_ID, MAGIC_PROGRAM_ID } from "@magicblock-labs/ephemeral-rollups-sdk";
 import { FEEDS, IDL, readPriceLive } from "./program";
-import type { Vault } from "./vaults";
+import type { CustomConfig, Vault } from "./vaults";
 
 const FIXED = 1_000_000_000;
 
@@ -145,11 +145,16 @@ async function fetchRunView(ctx: Omit<RunView, "status" | "bankroll" | "realized
   return mapRun(raw, ctx);
 }
 
-export async function startLiveRun(vault: Vault, player: string): Promise<RunView> {
+export async function startLiveRun(
+  vault: Vault,
+  player: string,
+  custom?: CustomConfig,
+): Promise<RunView> {
   const session = Keypair.generate();
   const started = await api<{ nonce: string; run: string; erUrl: string }>("/api/run/start", {
     vaultId: vault.id,
     session: session.publicKey.toBase58(),
+    ...(custom ? { custom } : {}),
   });
   const base = {
     nonce: started.nonce,

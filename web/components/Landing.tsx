@@ -57,7 +57,7 @@ export default function Landing() {
 
       <section className="l-vaults" aria-label="The vaults">
         <div className="l-section-head">
-          <h2>FIVE VAULTS</h2>
+          <h2>SIX VAULTS</h2>
           <span className="mono">ONE VERB EACH</span>
         </div>
         <ul className="l-vault-list">
@@ -69,9 +69,11 @@ export default function Landing() {
                 <span className="l-vault-rule mono">{v.rule}</span>
               </span>
               <span className="l-vault-meta mono">
-                <span>{v.entry.toFixed(2)} SOL</span>
+                <span>{v.custom ? `FROM ${v.entry.toFixed(2)} SOL` : `${v.entry.toFixed(2)} SOL`}</span>
                 <span>
-                  {(v.capBps / 10_000).toFixed(2)}× · {v.duration}s
+                  {v.custom
+                    ? `UP TO ${v.leverage}× · 30–180s`
+                    : `${(v.capBps / 10_000).toFixed(2)}× · ${v.duration}s`}
                 </span>
               </span>
             </li>

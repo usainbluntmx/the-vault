@@ -10,7 +10,7 @@ import RunScreen from "./RunScreen";
 import type { PriceSample } from "./Chart";
 import { BANKROLL, type Run, type Side } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
-import type { Vault } from "@/lib/vaults";
+import type { CustomConfig, Vault } from "@/lib/vaults";
 import {
   ApiError,
   claimFaucet,
@@ -51,9 +51,11 @@ const ERROR_TEXT: Record<string, string> = {
   tx_failed: "TRANSACTION FAILED",
   vault_missing: "VAULT NOT FOUND",
   bad_session: "BAD SESSION KEY",
-  locked: "THE CLOCK RAN OUT",
+  locked: "CLEAR THE AUDITOR FIRST",
   already_settled: "ALREADY SETTLED",
   run_not_open: "RUN CLOSED",
+  bad_custom: "PICK VALID TERMS",
+  low_balance: "NOT ENOUGH SOL",
   faucet_failed: "FAUCET FAILED",
   already_funded: "ALREADY FUNDED",
   network: "NO SIGNAL",
@@ -86,6 +88,7 @@ function toRun(vault: Vault, ctx: RunView): Run {
     drain: ctx.drainSecs,
     capBps: ctx.capBps,
     clearBps: ctx.clearBps,
+    maxLeverage: ctx.maxLeverage,
     trades: ctx.trades,
     equityAtEnd: 0,
   };
@@ -132,6 +135,7 @@ export default function Game() {
   const [busy, setBusy] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const [guide, setGuide] = useState(false);
+  const lastCustom = useRef<CustomConfig | undefined>(undefined);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flash = useCallback((msg: string) => {
@@ -190,12 +194,13 @@ export default function Game() {
     [flash],
   );
 
-  async function enter(vault: Vault) {
+  async function enter(vault: Vault, custom?: CustomConfig) {
     if (!me?.address || busy) return;
     setBusy(true);
+    lastCustom.current = custom;
     try {
       setEpoch((x) => x + 1);
-      const ctx = await startLiveRun(vault, me.address);
+      const ctx = await startLiveRun(vault, me.address, custom);
       setScreen({ kind: "run", vault, ctx });
     } catch (e) {
       fail(e);
@@ -346,7 +351,7 @@ export default function Game() {
         best={progress.best[screen.vault.id] ?? 0}
         address={me.address}
         lamports={me.balance}
-        onEnter={() => enter(screen.vault)}
+        onEnter={(custom) => enter(screen.vault, custom)}
         onBack={() => setScreen({ kind: "map" })}
       />
     );
@@ -376,7 +381,7 @@ export default function Game() {
         paid={screen.paid}
         bonus={screen.bonus}
         entry={screen.entry}
-        onRetry={() => enter(screen.vault)}
+        onRetry={() => enter(screen.vault, lastCustom.current)}
         onMap={() => setScreen({ kind: "map" })}
       />
     );

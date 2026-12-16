@@ -1,7 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { bestMultiplier, formatSol } from "@/lib/game";
-import { clearBonusLamports, type Vault } from "@/lib/vaults";
+import {
+  CUSTOM_DURATIONS,
+  CUSTOM_ENTRIES,
+  CUSTOM_LEVERAGES,
+  clearBonusLamports,
+  type CustomConfig,
+  type Vault,
+} from "@/lib/vaults";
 import WalletChip from "./WalletChip";
 
 type Props = {
@@ -9,11 +17,30 @@ type Props = {
   best: number;
   address?: string;
   lamports?: number;
-  onEnter: () => void;
+  onEnter: (custom?: CustomConfig) => void;
   onBack: () => void;
 };
 
 export default function DoorScreen({ vault, best, address, lamports, onEnter, onBack }: Props) {
+  const isCustom = Boolean(vault.custom);
+  const [lev, setLev] = useState<number>(CUSTOM_LEVERAGES[0]);
+  const [entry, setEntry] = useState<number>(CUSTOM_ENTRIES[0]);
+  const [dur, setDur] = useState<number>(CUSTOM_DURATIONS[1]);
+
+  const balance = typeof lamports === "number" ? lamports : 0;
+  const affordable = !isCustom || balance >= entry + 5_000_000;
+
+  const time = isCustom ? dur : vault.duration;
+  const maxLev = isCustom ? lev : vault.leverage;
+  const entryLamports = isCustom ? entry : vault.entryLamports;
+  const entrySol = entryLamports / 1e9;
+  const bonusLamports = clearBonusLamports({ entryLamports });
+
+  function enter() {
+    if (!affordable) return;
+    onEnter(isCustom ? { leverage: lev, durationSecs: dur, entryLamports: entry } : undefined);
+  }
+
   return (
     <main className="door-screen">
       <button type="button" className="back" onClick={onBack} aria-label="Back to the map">
@@ -40,7 +67,7 @@ export default function DoorScreen({ vault, best, address, lamports, onEnter, on
         <dl className="stats">
           <div>
             <dt>TIME</dt>
-            <dd>{vault.duration}s</dd>
+            <dd>{time}s</dd>
           </div>
           <div>
             <dt>ORDER</dt>
@@ -48,21 +75,74 @@ export default function DoorScreen({ vault, best, address, lamports, onEnter, on
           </div>
           <div>
             <dt>MAX</dt>
-            <dd>{vault.leverage}×</dd>
+            <dd>{maxLev}×</dd>
           </div>
           <div>
             <dt>ENTRY</dt>
-            <dd>{vault.entry.toFixed(2)} SOL</dd>
+            <dd>{entrySol.toFixed(2)} SOL</dd>
           </div>
         </dl>
 
-        <p className="door-bonus mono">
-          FIRST CLEAR BONUS +{formatSol(clearBonusLamports(vault) / 1e9)}
-        </p>
+        {isCustom && (
+          <section className="custom" aria-label="Custom terms">
+            <div className="custom-group">
+              <span className="custom-k mono">LEVERAGE</span>
+              <div className="lev">
+                {CUSTOM_LEVERAGES.map((x) => (
+                  <button
+                    key={x}
+                    type="button"
+                    className={`chip compact ${x === lev ? "on" : ""}`}
+                    onClick={() => setLev(x)}
+                  >
+                    {x}×
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="custom-group">
+              <span className="custom-k mono">ENTRY</span>
+              <div className="lev">
+                {CUSTOM_ENTRIES.map((lamports) => {
+                  const ok = balance >= lamports + 5_000_000;
+                  return (
+                    <button
+                      key={lamports}
+                      type="button"
+                      className={`chip compact ${lamports === entry ? "on" : ""}`}
+                      onClick={() => setEntry(lamports)}
+                      disabled={!ok}
+                    >
+                      {(lamports / 1e9).toFixed(2)} SOL
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="custom-group">
+              <span className="custom-k mono">TIME</span>
+              <div className="lev">
+                {CUSTOM_DURATIONS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`chip compact ${s === dur ? "on" : ""}`}
+                    onClick={() => setDur(s)}
+                  >
+                    {s}s
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!affordable && <p className="custom-warn mono">ENTRY ABOVE YOUR BALANCE</p>}
+          </section>
+        )}
+
+        <p className="door-bonus mono">FIRST CLEAR BONUS +{formatSol(bonusLamports / 1e9)}</p>
 
         <WalletChip address={address} lamports={lamports} />
 
-        <button type="button" className="cta" onClick={onEnter}>
+        <button type="button" className="cta" onClick={enter} disabled={!affordable}>
           ENTER
         </button>
 

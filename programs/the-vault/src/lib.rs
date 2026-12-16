@@ -261,6 +261,106 @@ pub mod the_vault {
         Ok(())
     }
 
+    /// BASE. Start a run in a CUSTOM vault: the player picks leverage, entry
+    /// fee and clock length. Bounds live in the program so the house exposure
+    /// stays sane. Only players who already cleared the vault before it (the
+    /// boss) can call this.
+    pub fn start_run_custom(
+        ctx: Context<StartRunCustom>,
+        vault_id: u8,
+        _nonce: u64,
+        leverage: u8,
+        duration_secs: i64,
+        entry_fee: u64,
+    ) -> Result<()> {
+        let vault = &ctx.accounts.vault;
+        require!(vault.id == vault_id, VaultError::BadVaultId);
+        require!(vault.modifiers & M_CUSTOM != 0, VaultError::InvalidParam);
+        require!(
+            vault_id > 0 && (ctx.accounts.progress.cleared & (1u16 << (vault_id - 1))) != 0,
+            VaultError::Locked
+        );
+        require!(
+            leverage >= 1 && leverage <= vault.max_leverage && leverage <= MAX_LEVERAGE,
+            VaultError::InvalidLeverage
+        );
+        require!(
+            duration_secs >= CUSTOM_MIN_DURATION_SECS
+                && duration_secs <= CUSTOM_MAX_DURATION_SECS
+                && duration_secs > vault.trade_cost_secs,
+            VaultError::InvalidParam
+        );
+        require!(
+            entry_fee >= CUSTOM_MIN_ENTRY && entry_fee <= CUSTOM_MAX_ENTRY,
+            VaultError::InvalidParam
+        );
+        require_keys_neq!(
+            ctx.accounts.player.key(),
+            ctx.accounts.session.key(),
+            VaultError::InvalidParam
+        );
+
+        system_program::transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                Transfer {
+                    from: ctx.accounts.player.to_account_info(),
+                    to: ctx.accounts.session.to_account_info(),
+                },
+            ),
+            SESSION_FUNDING,
+        )?;
+
+        system_program::transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                Transfer {
+                    from: ctx.accounts.player.to_account_info(),
+                    to: ctx.accounts.house.to_account_info(),
+                },
+            ),
+            entry_fee,
+        )?;
+
+        let now = Clock::get()?.unix_timestamp;
+        let run = &mut ctx.accounts.run;
+        run.player = ctx.accounts.player.key();
+        run.vault = ctx.accounts.vault.key();
+        run.session = ctx.accounts.session.key();
+        run.feed = vault.feed;
+        run.start_ts = now;
+        run.deadline = now
+            .checked_add(duration_secs)
+            .ok_or(VaultError::MathOverflow)?;
+        run.entry_ts = 0;
+        run.bankroll = vault.start_bankroll;
+        run.entry_fee = entry_fee;
+        run.realized = 0;
+        run.notional = 0;
+        run.entry_price = 0;
+        run.equity_at_end = 0;
+        run.trade_cost_secs = vault.trade_cost_secs;
+        run.hold_drain_secs = vault.hold_drain_secs;
+        run.max_leverage = leverage;
+        run.modifiers = vault.modifiers;
+        run.side = 0;
+        run.status = RunStatus::Open;
+        run.trades = 0;
+        run.vault_id = vault.id;
+        run.payout_cap_bps = vault.payout_cap_bps;
+        run.clear_bps = vault.clear_bps;
+        run.bump = ctx.bumps.run;
+
+        emit!(RunStarted {
+            run: run.key(),
+            player: run.player,
+            vault: vault.id,
+            deadline: run.deadline,
+            entry_fee,
+        });
+        Ok(())
+    }
+
     /// BASE. Delegate the run to the ER. After this, every game instruction is
     /// sent to the rollup endpoint the router returns.
     pub fn delegate_run(ctx: Context<DelegateRun>, nonce: u64) -> Result<()> {
@@ -585,6 +685,33 @@ pub struct StartRun<'info> {
     /// CHECK: house PDA that holds entries and pays winners
     #[account(mut, seeds = [HOUSE_SEED], bump)]
     pub house: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(vault_id: u8, nonce: u64)]
+pub struct StartRunCustom<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    #[account(seeds = [VAULT_SEED, &[vault_id]], bump = vault.bump)]
+    pub vault: Box<Account<'info, VaultConfig>>,
+    #[account(
+        init,
+        payer = player,
+        space = RUN_SPACE,
+        seeds = [RUN_SEED, player.key().as_ref(), nonce.to_le_bytes().as_ref()],
+        bump
+    )]
+    pub run: Box<Account<'info, Run>>,
+    /// CHECK: session keypair, funded here and used as the ER fee payer
+    #[account(mut)]
+    pub session: UncheckedAccount<'info>,
+    /// CHECK: house PDA that holds entries and pays winners
+    #[account(mut, seeds = [HOUSE_SEED], bump)]
+    pub house: UncheckedAccount<'info>,
+    /// Player progress: the run is only allowed if the previous vault was cleared.
+    #[account(seeds = [PROGRESS_SEED, player.key().as_ref()], bump = progress.bump)]
+    pub progress: Box<Account<'info, PlayerProgress>>,
     pub system_program: Program<'info, System>,
 }
 

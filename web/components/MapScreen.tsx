@@ -80,26 +80,28 @@ export default function MapScreen({
         {VAULTS.map((vault) => {
           const best = progress.best[vault.id] ?? 0;
           const cleared = progress.cleared.includes(vault.id);
-          const live = !vault.locked && !cleared && vault.id === 0;
-          const state = vault.locked ? "locked" : live ? "live" : cleared ? "cleared" : "";
+          const unlocked = vault.requires == null || progress.cleared.includes(vault.requires);
+          const locked = Boolean(vault.locked) || !unlocked;
+          const live = !locked && !cleared && (vault.id === 0 || Boolean(vault.custom));
+          const state = locked ? "locked" : live ? "live" : cleared ? "cleared" : "";
 
           return (
             <button
               key={vault.id}
               type="button"
               className={`node ${state}`}
-              onClick={() => !vault.locked && onPick(vault)}
-              disabled={vault.locked}
+              onClick={() => !locked && onPick(vault)}
+              disabled={locked}
             >
               <span className="door">
-                {vault.locked ? "×" : String(vault.id + 1).padStart(2, "0")}
+                {locked ? "×" : String(vault.id + 1).padStart(2, "0")}
               </span>
               <span className="node-copy">
                 <span className="name">{vault.name}</span>
                 <span className="rule">{vault.rule}</span>
               </span>
               <span className="right">
-                {vault.locked ? (
+                {locked ? (
                   <span className="lock">Locked</span>
                 ) : (
                   <>
@@ -113,7 +115,9 @@ export default function MapScreen({
                         ? "CLEARED"
                         : best > 0
                           ? `${bestMultiplier(best).toFixed(2)}×`
-                          : `${vault.entry.toFixed(2)} SOL`}
+                          : vault.custom
+                            ? "CUSTOM"
+                            : `${vault.entry.toFixed(2)} SOL`}
                     </span>
                   </>
                 )}
