@@ -114,7 +114,10 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
   ~1 s left), it falls back to `lockdown` + `settle` so the run ends as LOCKED
   with its result screen instead of a dead-end error.
 - `components/Guide.tsx` — first-run how-to-play sheet (`localStorage`
-  `vault_guide_v1`), reopenable from `HOW TO PLAY` on the map.
+  `vault_guide_v1`), reopenable from `HOW TO PLAY` in the dock.
+- `components/Dock.tsx` — floating bottom dock (PROFILE / RANKS / HOW TO PLAY):
+  fixed, glass pill with safe-area inset, active tab highlighted; replaces the
+  old in-page footer buttons on the map, profile and ranks screens.
 - `components/WalletChip.tsx` — wallet address (truncated, tap to copy) + SOL
   balance, shown on the map top bar and on the vault door.
 - `components/Chart.tsx` — canvas chart: rAF loop, time-based x axis that

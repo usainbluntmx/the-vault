@@ -3,6 +3,7 @@
 import { bestMultiplier } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
 import { VAULTS, type Vault } from "@/lib/vaults";
+import Dock from "./Dock";
 import { InstallChip } from "./PWA";
 import WalletChip from "./WalletChip";
 
@@ -131,18 +132,8 @@ export default function MapScreen({
         })}
       </section>
 
-      <div className="map-foot">
-        <button type="button" className="how" onClick={onProfile}>
-          PROFILE
-        </button>
-        <button type="button" className="how" onClick={onBoard}>
-          RANKS
-        </button>
-        <button type="button" className="how" onClick={onGuide}>
-          HOW TO PLAY
-        </button>
-      </div>
       <InstallChip />
+      <Dock onProfile={onProfile} onBoard={onBoard} onGuide={onGuide} />
     </main>
   );
 }

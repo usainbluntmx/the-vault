@@ -2,6 +2,7 @@
 
 import { bestMultiplier, formatSolExact } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
+import Dock from "./Dock";
 import WalletChip from "./WalletChip";
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
   progress: Progress;
   onBack: () => void;
   onRanks: () => void;
+  onGuide?: () => void;
 };
 
 export default function ProfileScreen({
@@ -24,6 +26,7 @@ export default function ProfileScreen({
   progress,
   onBack,
   onRanks,
+  onGuide,
 }: Props) {
   const banked = stats?.banked ?? 0;
   const spent = stats?.spent ?? 0;
@@ -89,9 +92,7 @@ export default function ProfileScreen({
         </div>
       </section>
 
-      <button type="button" className="cta profile-ranks" onClick={onRanks}>
-        GLOBAL RANKS
-      </button>
+      <Dock active="profile" onProfile={onBack} onBoard={onRanks} onGuide={onGuide ?? onBack} />
     </main>
   );
 }

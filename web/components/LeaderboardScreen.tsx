@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { formatSolExact } from "@/lib/game";
+import Dock from "./Dock";
 
 type Row = {
   rank: number;
@@ -21,6 +22,7 @@ type Data = {
 type Props = {
   onBack: () => void;
   onProfile?: () => void;
+  onGuide?: () => void;
   /** Optional preloaded standings (used for previews/tests). */
   initial?: Data;
 };
@@ -28,7 +30,7 @@ type Props = {
 const signed = (lamports: number) =>
   `${lamports >= 0 ? "+" : "−"}${formatSolExact(Math.abs(lamports) / 1e9)}`;
 
-export default function LeaderboardScreen({ onBack, onProfile, initial }: Props) {
+export default function LeaderboardScreen({ onBack, onProfile, onGuide, initial }: Props) {
   const [data, setData] = useState<Data | null>(initial ?? null);
   const [err, setErr] = useState(false);
 
@@ -111,11 +113,7 @@ export default function LeaderboardScreen({ onBack, onProfile, initial }: Props)
           YOUR POSITION · #{you.rank} OF {data.total}
         </p>
       )}
-      {onProfile && (
-        <button type="button" className="ghost board-profile" onClick={onProfile}>
-          PROFILE
-        </button>
-      )}
+      <Dock active="board" onProfile={onProfile} onBoard={undefined} onGuide={onGuide} />
     </main>
   );
 }

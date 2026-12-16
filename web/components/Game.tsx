@@ -364,6 +364,7 @@ export default function Game() {
         progress={progress}
         onBack={() => setScreen({ kind: "map" })}
         onRanks={() => setScreen({ kind: "board" })}
+        onGuide={() => setGuide(true)}
       />
     );
   } else if (screen.kind === "board") {
@@ -371,6 +372,7 @@ export default function Game() {
       <LeaderboardScreen
         onBack={() => setScreen({ kind: "map" })}
         onProfile={() => setScreen({ kind: "profile" })}
+        onGuide={() => setGuide(true)}
       />
     );
   } else if (screen.kind === "door") {

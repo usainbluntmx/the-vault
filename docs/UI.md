@@ -11,6 +11,8 @@ del juego, no documentación. **Si hay que leer para jugar, está mal.**
 - Un avatar mínimo que se mueve al nodo seleccionado.
 - Acción única: tocar un nodo.
 - Sin párrafos, sin stats, sin menú.
+- Dock flotante fijo al fondo (PROFILE / RANKS / HOW TO PLAY) con icono y label,
+  safe-area inferior y pestaña activa; nunca botones sueltos al final del scroll.
 
 ### 2. DOOR
 - Nombre de la bóveda, grande.
