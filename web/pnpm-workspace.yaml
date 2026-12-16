@@ -1,0 +1,7 @@
+# pnpm 12 refuses installs with unapproved native builds unless they are
+# explicitly allowed or declined. ws (via @solana/web3.js) ships two optional
+# native speedups; the pure-JS fallback is fine and the alpine builder has no
+# toolchain, so we decline them on purpose.
+allowBuilds:
+  bufferutil: false
+  utf-8-validate: false
