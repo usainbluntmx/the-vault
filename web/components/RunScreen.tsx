@@ -6,7 +6,8 @@ import {
   BANKROLL,
   equityOf,
   formatCredits,
-  formatSol,
+  formatLoot,
+  formatSolExact,
   timeLeftOf,
   type Run,
   type Side,
@@ -90,6 +91,7 @@ export default function RunScreen({
   const hidden = Boolean(vault.hiddenLoot);
   const multiplier = Math.min(equity / BANKROLL, vault.capBps / 10_000);
   const payout = vault.entry * multiplier;
+  const delta = equity - run.bankroll;
 
   useEffect(() => {
     if (left <= 0 && run.status === "open" && !fired.current) {
@@ -124,9 +126,22 @@ export default function RunScreen({
 
       <section className="readout">
         <div className="loot">
-          <span className="k">LOOT</span>
-          <span className={`v mono ${hidden ? "hidden" : ""}`}>
-            {hidden ? "???" : formatCredits(equity)}
+          <span className="loot-top">
+            <span className="k">LOOT</span>
+            {!hidden && delta !== 0 && (
+              <span
+                key={Math.round(delta * 100)}
+                className={`loot-delta mono ${delta > 0 ? "up" : "down"}`}
+              >
+                {delta > 0 ? "+" : "−"}
+                {Math.abs(delta).toFixed(2)}
+              </span>
+            )}
+          </span>
+          <span
+            className={`v mono ${hidden ? "hidden" : delta > 0 ? "up" : delta < 0 ? "down" : ""}`}
+          >
+            {hidden ? "???" : formatLoot(equity)}
           </span>
         </div>
         <div className="readout-right">
@@ -193,7 +208,7 @@ export default function RunScreen({
 
         <button type="button" className="extract" onClick={onExtract} disabled={locked}>
           <span>EXTRACT</span>
-          <span className="mono pay">{hidden ? "???" : formatSol(payout)}</span>
+          <span className="mono pay">{hidden ? "???" : formatSolExact(payout)}</span>
         </button>
       </section>
     </main>

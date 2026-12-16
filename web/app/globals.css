@@ -2120,3 +2120,55 @@ button {
     padding: 5px 2px;
   }
 }
+
+/* ------------------------------- live loot -------------------------------- */
+
+.loot-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.loot-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.loot .v {
+  transition: color 0.25s ease;
+}
+
+.loot .v.up {
+  color: var(--acid);
+}
+
+.loot .v.down {
+  color: var(--alarm);
+}
+
+.loot-delta {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  animation: rise 0.25s ease-out both;
+}
+
+.loot-delta.up {
+  color: var(--acid);
+}
+
+.loot-delta.down {
+  color: var(--alarm);
+}
+
+@media (max-width: 360px) {
+  .loot .v {
+    font-size: 38px;
+  }
+  .loot-delta {
+    font-size: 12px;
+  }
+}

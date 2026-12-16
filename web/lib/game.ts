@@ -162,3 +162,18 @@ export function formatCredits(n: number): string {
 export function formatSol(n: number): string {
   return `${n.toFixed(4)} SOL`;
 }
+
+/** Loot is equity in credits: two decimals so sub-credit moves are visible. */
+export function formatLoot(n: number): string {
+  return new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+}
+
+/** SOL amount with enough precision to show small real gains (6 decimals under 0.001). */
+export function formatSolExact(n: number): string {
+  const abs = Math.abs(n);
+  const digits = abs > 0 && abs < 0.001 ? 6 : 4;
+  return `${n.toFixed(digits)} SOL`;
+}

@@ -1,6 +1,12 @@
 "use client";
 
-import { bestMultiplier, formatCredits, formatSol, outcomeOf, type Run } from "@/lib/game";
+import {
+  bestMultiplier,
+  formatCredits,
+  formatSolExact,
+  outcomeOf,
+  type Run,
+} from "@/lib/game";
 import type { Vault } from "@/lib/vaults";
 
 type Props = {
@@ -53,7 +59,7 @@ export default function ResultScreen({
         {outcome.multiplier.toFixed(2)}×
       </div>
 
-      <div className="payout mono">{extracted ? formatSol(paidSol) : "0.0000 SOL"}</div>
+      <div className="payout mono">{extracted ? formatSolExact(paidSol) : "0.0000 SOL"}</div>
 
       <p className="reason">
         {REASON[outcome.reason] ?? ""} · {formatCredits(outcome.equity)} LOOT
@@ -64,23 +70,23 @@ export default function ResultScreen({
       <dl className="ledger mono">
         <div>
           <dt>ENTRY</dt>
-          <dd>−{formatSol(entrySol)}</dd>
+          <dd>−{formatSolExact(entrySol)}</dd>
         </div>
         <div>
           <dt>PAYOUT</dt>
-          <dd>+{formatSol(baseSol)}</dd>
+          <dd>+{formatSolExact(baseSol)}</dd>
         </div>
         {bonus > 0 && (
           <div className="bonus">
             <dt>FIRST CLEAR BONUS</dt>
-            <dd>+{formatSol(bonusSol)}</dd>
+            <dd>+{formatSolExact(bonusSol)}</dd>
           </div>
         )}
         <div className={`net ${net >= 0 ? "up" : "down"}`}>
           <dt>NET</dt>
           <dd>
             {net >= 0 ? "+" : "−"}
-            {formatSol(Math.abs(net))}
+            {formatSolExact(Math.abs(net))}
           </dd>
         </div>
       </dl>
