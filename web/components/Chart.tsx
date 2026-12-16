@@ -1,100 +1,267 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
+export type PriceSample = { t: number; p: number };
+
 type Props = {
-  series: number[];
+  samples: PriceSample[];
   entry?: number;
   side?: 0 | 1 | -1;
-  hidden?: boolean;
 };
 
-const W = 600;
-const H = 240;
+type Point = { x: number; y: number };
+type Trail = {
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  bezierCurveTo(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  closePath(): void;
+};
 
-export default function Chart({ series, entry = 0, side = 0 }: Props) {
-  const pts = series.slice(-180);
-  if (pts.length < 2) return <div className="chart-empty" />;
+/** Visible time window of the chart; older samples scroll off the left edge. */
+const WINDOW_MS = 24_000;
 
-  const vals = entry > 0 ? [...pts, entry] : pts;
-  const min = Math.min(...vals);
-  const max = Math.max(...vals);
-  const pad = (max - min) * 0.18 || Math.max(max * 0.001, 0.01);
-  const lo = min - pad;
-  const hi = max + pad;
+function rgba(color: string, alpha: number): string {
+  const h = color.trim();
+  const m = /^#([0-9a-f]{3,8})$/i.exec(h);
+  if (!m) return h;
+  const s = m[1];
+  const full =
+    s.length === 3 || s.length === 4
+      ? s
+          .slice(0, 3)
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : s.slice(0, 6);
+  const n = parseInt(full, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
 
-  const x = (i: number) => (i / (pts.length - 1)) * W;
-  const y = (p: number) => H - ((p - lo) / (hi - lo)) * H;
+/** Catmull-Rom through the points, emitted as cubic beziers. */
+function trace(path: Trail, pts: Point[]) {
+  path.moveTo(pts[0].x, pts[0].y);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    path.bezierCurveTo(
+      p1.x + (p2.x - p0.x) / 6,
+      p1.y + (p2.y - p0.y) / 6,
+      p2.x - (p3.x - p1.x) / 6,
+      p2.y - (p3.y - p1.y) / 6,
+      p2.x,
+      p2.y,
+    );
+  }
+}
 
-  const line = pts
-    .map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p).toFixed(1)}`)
-    .join(" ");
-  const area = `${line} L${W},${H} L0,${H} Z`;
+export default function Chart({ samples, entry = 0, side = 0 }: Props) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dataRef = useRef<PriceSample[]>(samples);
+  const liveRef = useRef<number>(samples.length ? samples[samples.length - 1].p : 0);
+  const scaleRef = useRef({ lo: 0, hi: 1, set: false });
 
-  const color = side === -1 ? "var(--alarm)" : "var(--acid)";
-  const last = pts[pts.length - 1];
-  const entryY = entry > 0 ? (y(entry) / H) * 100 : null;
-  const lastY = (y(last) / H) * 100;
+  dataRef.current = samples;
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!wrap || !canvas || !ctx) return;
+
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const styles = getComputedStyle(document.documentElement);
+    const acid = styles.getPropertyValue("--acid").trim() || "#c6ff3d";
+    const alarm = styles.getPropertyValue("--alarm").trim() || "#ff4d3d";
+    const lineColor = styles.getPropertyValue("--line").trim() || "#1a2230";
+    const muted = styles.getPropertyValue("--muted").trim() || "#7c8b9e";
+    const color = side === -1 ? alarm : acid;
+
+    let w = 0;
+    let h = 0;
+    let dpr = 1;
+    let raf = 0;
+
+    const resize = () => {
+      const r = wrap.getBoundingClientRect();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = Math.max(1, Math.floor(r.width));
+      h = Math.max(1, Math.floor(r.height));
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(wrap);
+
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const data = dataRef.current;
+      if (!data.length) return;
+
+      // Ease the head toward the newest price so the line glides instead of jumping.
+      const lastP = data[data.length - 1].p;
+      if (reduced || liveRef.current === 0) {
+        liveRef.current = lastP;
+      } else {
+        const d = lastP - liveRef.current;
+        liveRef.current =
+          Math.abs(d) < Math.abs(lastP) * 1e-5 ? lastP : liveRef.current + d * 0.12;
+      }
+
+      // Time-based x axis: the whole line scrolls left every frame, even between ticks.
+      const now = Date.now();
+      // Grow the window from 9s to WINDOW_MS so a fresh run fills the chart, then scrolls.
+      const span = Math.max(9_000, Math.min(WINDOW_MS, now - data[0].t + 800));
+      const plotW = Math.max(1, w - 6);
+      const raw = data
+        .map((s, i) => ({
+          x: plotW - ((now - s.t) / span) * plotW,
+          p: i === data.length - 1 ? liveRef.current : s.p,
+        }))
+        .filter((q) => q.x > -40);
+      if (!raw.length) return;
+
+      const vals = raw.map((q) => q.p);
+      if (entry > 0) vals.push(entry);
+      let min = Math.min(...vals);
+      let max = Math.max(...vals);
+      if (max - min < 1e-9) max = min + Math.max(Math.abs(min) * 0.0005, 0.01);
+      const pad = (max - min) * 0.22;
+      const tLo = min - pad;
+      const tHi = max + pad;
+      const sc = scaleRef.current;
+      if (!sc.set) {
+        sc.lo = tLo;
+        sc.hi = tHi;
+        sc.set = true;
+      } else if (reduced) {
+        sc.lo = tLo;
+        sc.hi = tHi;
+      } else {
+        sc.lo += (tLo - sc.lo) * 0.1;
+        sc.hi += (tHi - sc.hi) * 0.1;
+      }
+      const range = sc.hi - sc.lo || 1;
+      const yOf = (p: number) => h - ((p - sc.lo) / range) * h;
+      const pts: Point[] = raw.map((q) => ({
+        x: Math.min(plotW, Math.max(0, q.x)),
+        y: yOf(q.p),
+      }));
+
+      // Grid
+      ctx.save();
+      ctx.strokeStyle = lineColor;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 8]);
+      for (const r of [0.25, 0.5, 0.75]) {
+        ctx.beginPath();
+        ctx.moveTo(0, h * r);
+        ctx.lineTo(w, h * r);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Entry line
+      if (entry > 0) {
+        const ey = yOf(entry);
+        ctx.save();
+        ctx.strokeStyle = muted;
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 5]);
+        ctx.beginPath();
+        ctx.moveTo(0, ey);
+        ctx.lineTo(w, ey);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = muted;
+        ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = "right";
+        ctx.fillText("ENTRY", w - 8, Math.min(h - 6, Math.max(12, ey - 6)));
+        ctx.restore();
+      }
+
+      if (pts.length > 1) {
+        // Area
+        const area = new Path2D();
+        trace(area, pts);
+        area.lineTo(pts[pts.length - 1].x, h);
+        area.lineTo(pts[0].x, h);
+        area.closePath();
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, rgba(color, 0.3));
+        grad.addColorStop(1, rgba(color, 0));
+        ctx.fillStyle = grad;
+        ctx.fill(area);
+
+        // Line: soft glow pass, then crisp pass
+        const line = new Path2D();
+        trace(line, pts);
+        ctx.save();
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.18;
+        ctx.lineWidth = 6;
+        ctx.stroke(line);
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 2;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 8;
+        ctx.stroke(line);
+        ctx.restore();
+      }
+
+      // Head: pulsing ring + glowing dot
+      const head = pts[pts.length - 1];
+      ctx.save();
+      if (!reduced) {
+        const phase = (performance.now() % 1600) / 1600;
+        ctx.globalAlpha = (1 - phase) * 0.55;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, 4 + phase * 13, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [entry, side]);
+
+  const last = samples.length ? samples[samples.length - 1].p : 0;
 
   return (
-    <div className="chart">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
+    <div className="chart" ref={wrapRef}>
+      <canvas
+        ref={canvasRef}
         className="chart-svg"
         role="img"
-        aria-label={`Price chart, current ${last.toFixed(2)}`}
-      >
-        <defs>
-          <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.22" />
-            <stop offset="100%" stopColor={color} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-
-        {[0.25, 0.5, 0.75].map((r) => (
-          <line
-            key={r}
-            x1="0"
-            x2={W}
-            y1={H * r}
-            y2={H * r}
-            stroke="var(--line)"
-            strokeWidth="1"
-            strokeDasharray="2 8"
-            opacity="0.55"
-          />
-        ))}
-
-        <path d={area} fill="url(#fill)" />
-        <path
-          d={line}
-          fill="none"
-          stroke={color}
-          strokeWidth="2"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
-
-        {entry > 0 && (
-          <line
-            x1="0"
-            x2={W}
-            y1={y(entry)}
-            y2={y(entry)}
-            stroke="var(--muted)"
-            strokeWidth="1"
-            strokeDasharray="4 5"
-            vectorEffect="non-scaling-stroke"
-          />
-        )}
-      </svg>
-
-      {entryY !== null && (
-        <span className="chart-tag" style={{ top: `${entryY}%` }}>
-          ENTRY
-        </span>
-      )}
-      <span className="chart-dot" style={{ top: `${lastY}%`, background: color }} />
+        aria-label={last ? `Price chart, current ${last.toFixed(2)}` : "Price chart"}
+      />
     </div>
   );
 }

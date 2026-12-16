@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AuthScreen from "./AuthScreen";
 import DoorScreen from "./DoorScreen";
+import Guide from "./Guide";
 import MapScreen from "./MapScreen";
 import ResultScreen from "./ResultScreen";
 import RunScreen from "./RunScreen";
+import type { PriceSample } from "./Chart";
 import { BANKROLL, type Run, type Side } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
 import type { Vault } from "@/lib/vaults";
@@ -79,33 +81,35 @@ function toRun(vault: Vault, ctx: RunView): Run {
 
 function useLivePrice(asset: string, fast: boolean, epoch: number) {
   const [price, setPrice] = useState(0);
-  const [series, setSeries] = useState<number[]>([]);
+  const [samples, setSamples] = useState<PriceSample[]>([]);
   const lastEpoch = useRef(epoch);
 
   useEffect(() => {
     if (lastEpoch.current !== epoch) {
       lastEpoch.current = epoch;
-      setSeries([]);
+      setSamples([]);
     }
   }, [epoch]);
 
   useEffect(() => {
     let alive = true;
+    let last = 0;
     const tick = async () => {
       const p = await readLivePrice(asset).catch(() => null);
-      if (!alive || !p || p <= 0) return;
+      if (!alive || !p || p <= 0 || p === last) return;
+      last = p;
       setPrice(p);
-      setSeries((s) => [...s.slice(-150), p]);
+      setSamples((s) => [...s.slice(-420), { t: Date.now(), p }]);
     };
     tick();
-    const id = setInterval(tick, fast ? 900 : 3000);
+    const id = setInterval(tick, fast ? 550 : 2500);
     return () => {
       alive = false;
       clearInterval(id);
     };
   }, [asset, fast]);
 
-  return { price, series };
+  return { price, samples };
 }
 
 export default function Game() {
@@ -115,6 +119,7 @@ export default function Game() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [epoch, setEpoch] = useState(0);
+  const [guide, setGuide] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flash = useCallback((msg: string) => {
@@ -138,8 +143,32 @@ export default function Game() {
     window.scrollTo(0, 0);
   }, [screen.kind]);
 
+  // First visit after sign-in: show the how-to-play sheet once.
+  useEffect(() => {
+    if (!me?.signedIn) return;
+    try {
+      if (!localStorage.getItem("vault_guide_v1")) setGuide(true);
+    } catch {
+      /* private mode: skip the guide flag */
+    }
+  }, [me?.signedIn]);
+
+  // Keep the wallet chip fresh when coming back to the map or a vault door.
+  useEffect(() => {
+    if (screen.kind === "map" || screen.kind === "door") refresh();
+  }, [screen.kind, refresh]);
+
+  const closeGuide = useCallback(() => {
+    setGuide(false);
+    try {
+      localStorage.setItem("vault_guide_v1", "1");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   const asset = screen.kind === "map" ? "SOL" : screen.vault.asset;
-  const { price, series } = useLivePrice(asset, screen.kind === "run", epoch);
+  const { price, samples } = useLivePrice(asset, screen.kind === "run", epoch);
 
   const fail = useCallback(
     (e: unknown) => {
@@ -271,13 +300,21 @@ export default function Game() {
 
   if (screen.kind === "map") {
     view = (
-      <MapScreen progress={progress} onPick={(vault) => setScreen({ kind: "door", vault })} />
+      <MapScreen
+        progress={progress}
+        address={me.address}
+        lamports={me.balance}
+        onPick={(vault) => setScreen({ kind: "door", vault })}
+        onGuide={() => setGuide(true)}
+      />
     );
   } else if (screen.kind === "door") {
     view = (
       <DoorScreen
         vault={screen.vault}
         best={progress.best[screen.vault.id] ?? 0}
+        address={me.address}
+        lamports={me.balance}
         onEnter={() => enter(screen.vault)}
         onBack={() => setScreen({ kind: "map" })}
       />
@@ -290,7 +327,7 @@ export default function Game() {
         vault={screen.vault}
         run={run}
         price={price || screen.ctx.entryPrice}
-        series={series}
+        samples={samples}
         onOpen={open}
         onClose={close}
         onExtract={extract}
@@ -316,6 +353,7 @@ export default function Game() {
   return (
     <>
       {view}
+      <Guide open={guide} onClose={closeGuide} />
       {needsFunds ? (
         <button type="button" className="notice notice-btn" onClick={retryFaucet} disabled={busy}>
           {busy ? "FUNDING…" : "RETRY FAUCET"}

@@ -1370,3 +1370,533 @@ button {
     gap: 10px;
   }
 }
+
+/* --------------------------- wallet chip + guide -------------------------- */
+
+.topbar {
+  align-items: center;
+}
+
+.topbar-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(11, 16, 24, 0.82);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  flex: none;
+  transition: border-color 0.18s ease, transform 0.16s ease, background 0.18s ease;
+}
+
+.wallet:hover {
+  border-color: #2a3648;
+  background: var(--surface-2);
+}
+
+.wallet:active {
+  transform: scale(0.97);
+}
+
+.wallet-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--acid);
+  box-shadow: 0 0 8px var(--acid);
+}
+
+.wallet-addr {
+  color: var(--ink);
+}
+
+.wallet-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line);
+}
+
+.wallet-sol {
+  color: var(--acid);
+  animation: rise 0.25s ease-out both;
+}
+
+.wallet.copied .wallet-addr {
+  color: var(--acid);
+}
+
+.wallet.copied .wallet-dot {
+  animation: glowPulse 0.5s ease-in-out 2;
+}
+
+.door-card .wallet {
+  margin: 16px auto 0;
+}
+
+.map-foot {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 30px;
+}
+
+.map-foot .foot {
+  margin-top: 0;
+}
+
+.how {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  transition: color 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
+}
+
+.how:hover {
+  color: var(--ink);
+  border-color: #2a3648;
+}
+
+.how:active {
+  transform: scale(0.97);
+}
+
+.guide {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.guide-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 7, 12, 0.72);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  animation: fadeIn 0.2s ease-out both;
+}
+
+.guide-card {
+  position: relative;
+  width: min(430px, 100%);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 22px 22px 20px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  animation: sheetUp 0.34s cubic-bezier(0.2, 0.9, 0.25, 1.05) both;
+}
+
+.guide-kicker {
+  color: var(--acid);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+}
+
+.guide-head h2 {
+  margin-top: 6px;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+
+.guide-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: none;
+}
+
+.guide-body::-webkit-scrollbar {
+  display: none;
+}
+
+.guide-steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.guide-step {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  animation: rise 0.34s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+.guide-n {
+  color: var(--acid);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  padding-top: 2px;
+}
+
+.guide-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.guide-t {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.guide-d {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.guide-note {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+  letter-spacing: 0.12em;
+}
+
+.guide-ok {
+  flex: none;
+  margin-top: 14px;
+}
+
+/* --------------------------------- motion --------------------------------- */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nodeIn {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  62% {
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.4) rotate(-2deg);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes sheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes glowPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes tickUp {
+  0% {
+    color: var(--acid);
+    text-shadow: 0 0 16px rgba(198, 255, 61, 0.55);
+  }
+  100% {
+    color: var(--ink);
+    text-shadow: none;
+  }
+}
+
+@keyframes tickDown {
+  0% {
+    color: var(--alarm);
+    text-shadow: 0 0 16px rgba(255, 77, 61, 0.5);
+  }
+  100% {
+    color: var(--ink);
+    text-shadow: none;
+  }
+}
+
+/* screen entrances */
+.topbar {
+  animation: rise 0.32s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+.door-card {
+  animation: rise 0.34s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+.door-num {
+  animation: pop 0.4s 0.06s cubic-bezier(0.2, 0.9, 0.25, 1.2) both;
+}
+
+.run {
+  animation: rise 0.28s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+.result {
+  animation: fadeIn 0.3s ease-out both;
+}
+
+.auth-card {
+  animation: rise 0.34s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+.verdict {
+  animation: stamp 0.45s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+
+.big {
+  animation: pop 0.55s 0.1s cubic-bezier(0.2, 0.9, 0.25, 1.25) both;
+}
+
+.payout {
+  animation: rise 0.4s 0.22s both;
+}
+
+.reason {
+  animation: rise 0.4s 0.28s both;
+}
+
+.badge {
+  animation: pop 0.5s 0.42s both;
+}
+
+.actions {
+  animation: rise 0.4s 0.36s both;
+}
+
+.result .fine {
+  animation: rise 0.4s 0.44s both;
+}
+
+/* vault list: staggered entrance + tactile hover */
+.map .node {
+  animation: nodeIn 0.42s cubic-bezier(0.2, 0.85, 0.3, 1) both;
+}
+
+.map .node:nth-child(2) {
+  animation-delay: 0.04s;
+}
+
+.map .node:nth-child(3) {
+  animation-delay: 0.08s;
+}
+
+.map .node:nth-child(4) {
+  animation-delay: 0.12s;
+}
+
+.map .node:nth-child(5) {
+  animation-delay: 0.16s;
+}
+
+.map .node:nth-child(6) {
+  animation-delay: 0.2s;
+}
+
+.map .node:nth-child(7) {
+  animation-delay: 0.24s;
+}
+
+.node {
+  border-radius: 18px;
+  transition: transform 0.18s ease, background 0.2s ease;
+}
+
+.node:hover:not(:disabled) {
+  background: rgba(198, 255, 61, 0.035);
+  transform: translateX(3px);
+}
+
+.node:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* buttons */
+.cta,
+.side-btn,
+.extract,
+.close,
+.ghost,
+.chip,
+.back,
+.install,
+.auth-toggle,
+.how {
+  transition:
+    transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.2),
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.22s ease,
+    filter 0.18s ease;
+}
+
+.cta:hover:not(:disabled),
+.extract:hover:not(:disabled) {
+  box-shadow:
+    0 0 0 4px rgba(198, 255, 61, 0.14),
+    0 10px 30px rgba(198, 255, 61, 0.16);
+}
+
+.cta:active:not(:disabled),
+.side-btn:active:not(:disabled),
+.extract:active:not(:disabled),
+.close:active:not(:disabled),
+.ghost:active:not(:disabled),
+.chip:active,
+.back:active {
+  transform: scale(0.965);
+}
+
+.side-btn.long:hover:not(:disabled) {
+  border-color: rgba(198, 255, 61, 0.7);
+  box-shadow:
+    0 0 0 1px rgba(198, 255, 61, 0.3) inset,
+    0 0 24px rgba(198, 255, 61, 0.12);
+}
+
+.side-btn.short:hover:not(:disabled) {
+  border-color: rgba(255, 77, 61, 0.7);
+  box-shadow:
+    0 0 0 1px rgba(255, 77, 61, 0.3) inset,
+    0 0 24px rgba(255, 77, 61, 0.12);
+}
+
+.chip:hover {
+  border-color: #2a3648;
+  color: var(--ink);
+}
+
+.chip.on {
+  box-shadow: 0 0 0 3px rgba(198, 255, 61, 0.1);
+}
+
+.position {
+  animation: rise 0.22s ease-out both;
+}
+
+/* live readouts */
+.price.up {
+  animation: tickUp 0.7s ease-out both;
+}
+
+.price.down {
+  animation: tickDown 0.7s ease-out both;
+}
+
+.clockbar i {
+  transition: width 0.3s linear;
+}
+
+@media (max-width: 380px), (max-height: 640px) {
+  .guide-card {
+    padding: 18px 18px 16px;
+  }
+  .guide-head h2 {
+    font-size: 24px;
+  }
+  .guide-steps {
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .guide-d {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  .wallet {
+    padding: 0 9px;
+    gap: 6px;
+    font-size: 10px;
+    min-height: 36px;
+  }
+  .brand {
+    font-size: 16px;
+  }
+  .topbar {
+    gap: 10px;
+  }
+  .how {
+    padding: 0 11px;
+    font-size: 10px;
+  }
+}

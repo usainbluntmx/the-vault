@@ -81,8 +81,17 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
   `extract` (adds the player signature to the client-built ER tx), `settle`
   (waits undelegation, settles on base, returns payout + progress).
 - `app/api/health` — DB ping, house balance, env presence (no secrets).
-- `components/Game.tsx` — live price from the ER feed, session key held in the
-  browser for `open_position` / `close_position` / `commit_run`, no wallet popup.
+- `components/Game.tsx` — live price from the ER feed (550 ms poll in a run),
+  session key held in the browser for `open_position` / `close_position` /
+  `commit_run`, no wallet popup.
+- `components/Guide.tsx` — first-run how-to-play sheet (`localStorage`
+  `vault_guide_v1`), reopenable from `HOW TO PLAY` on the map.
+- `components/WalletChip.tsx` — wallet address (truncated, tap to copy) + SOL
+  balance, shown on the map top bar and on the vault door.
+- `components/Chart.tsx` — canvas chart: rAF loop, time-based x axis that
+  scrolls continuously, eased head price, smoothed y scale, entry line.
+- `globals.css` — screen/stagger entrances, button press and hover feedback,
+  price tick flash, result stamp; all disabled under `prefers-reduced-motion`.
 - `lib/game.ts` — the same clock/pnl/payout math the program uses, for display;
   `lib/__tests__/parity.test.ts` locks it against the Rust vectors.
 

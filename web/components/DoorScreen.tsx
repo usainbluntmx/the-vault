@@ -2,15 +2,18 @@
 
 import { bestMultiplier } from "@/lib/game";
 import type { Vault } from "@/lib/vaults";
+import WalletChip from "./WalletChip";
 
 type Props = {
   vault: Vault;
   best: number;
+  address?: string;
+  lamports?: number;
   onEnter: () => void;
   onBack: () => void;
 };
 
-export default function DoorScreen({ vault, best, onEnter, onBack }: Props) {
+export default function DoorScreen({ vault, best, address, lamports, onEnter, onBack }: Props) {
   return (
     <main className="door-screen">
       <button type="button" className="back" onClick={onBack} aria-label="Back to the map">
@@ -40,6 +43,8 @@ export default function DoorScreen({ vault, best, onEnter, onBack }: Props) {
             <dd>{vault.entry.toFixed(2)} SOL</dd>
           </div>
         </dl>
+
+        <WalletChip address={address} lamports={lamports} />
 
         <button type="button" className="cta" onClick={onEnter}>
           ENTER

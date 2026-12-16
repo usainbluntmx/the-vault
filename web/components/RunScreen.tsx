@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Chart from "./Chart";
+import Chart, { type PriceSample } from "./Chart";
 import {
   BANKROLL,
   equityOf,
@@ -17,7 +17,7 @@ type Props = {
   vault: Vault;
   run: Run;
   price: number;
-  series: number[];
+  samples: PriceSample[];
   onOpen: (side: Side, leverage: number) => void;
   onClose: () => void;
   onExtract: () => void;
@@ -34,11 +34,37 @@ function useNow(ms: number) {
   return now;
 }
 
+/** Eases a number toward its target every frame so readouts glide instead of snap. */
+function useSmoothValue(target: number) {
+  const [shown, setShown] = useState(target);
+  const cur = useRef(target);
+  const tgt = useRef(target);
+  tgt.current = target;
+
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const t = tgt.current;
+      const c = cur.current;
+      const eps = Math.max(0.005, Math.abs(t) * 1e-5);
+      if (Math.abs(t - c) > eps) {
+        cur.current = c + (t - c) * 0.16;
+        setShown(cur.current);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  return shown;
+}
+
 export default function RunScreen({
   vault,
   run,
   price,
-  series,
+  samples,
   onOpen,
   onClose,
   onExtract,
@@ -50,9 +76,16 @@ export default function RunScreen({
   const options = leverageOptions(vault);
   const [leverage, setLeverage] = useState(options[0]);
 
+  const shownPrice = useSmoothValue(price);
+  const prevPrice = useRef(price);
+  const tickDir = price > prevPrice.current ? "up" : price < prevPrice.current ? "down" : "";
+  useEffect(() => {
+    prevPrice.current = price;
+  }, [price]);
+
   const left = timeLeftOf(run, now);
   const pct = Math.max(0, Math.min(1, left / run.totalMs));
-  const equity = equityOf(run, price);
+  const equity = equityOf(run, shownPrice);
   const open = run.side !== 0;
   const hidden = Boolean(vault.hiddenLoot);
   const multiplier = Math.min(equity / BANKROLL, vault.capBps / 10_000);
@@ -82,7 +115,7 @@ export default function RunScreen({
         </div>
       </header>
 
-      <Chart series={series} entry={open ? run.entryPrice : 0} side={run.side} />
+      <Chart samples={samples} entry={open ? run.entryPrice : 0} side={run.side} />
 
       <section className="readout">
         <div className="loot">
@@ -92,7 +125,9 @@ export default function RunScreen({
           </span>
         </div>
         <div className="readout-right">
-          <span className="price mono">{price.toFixed(2)}</span>
+          <span key={price} className={`price mono ${tickDir}`}>
+            {shownPrice.toFixed(2)}
+          </span>
           <span className="burn mono">−{vault.cost}s / order</span>
         </div>
       </section>

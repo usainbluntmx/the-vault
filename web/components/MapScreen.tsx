@@ -4,10 +4,14 @@ import { bestMultiplier } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
 import { VAULTS, type Vault } from "@/lib/vaults";
 import { InstallChip } from "./PWA";
+import WalletChip from "./WalletChip";
 
 type Props = {
   progress: Progress;
+  address?: string;
+  lamports?: number;
   onPick: (vault: Vault) => void;
+  onGuide: () => void;
 };
 
 function Skull({ on }: { on: boolean }) {
@@ -30,14 +34,17 @@ function Skull({ on }: { on: boolean }) {
   );
 }
 
-export default function MapScreen({ progress, onPick }: Props) {
+export default function MapScreen({ progress, address, lamports, onPick, onGuide }: Props) {
   return (
     <main className="shell">
       <header className="topbar">
-        <div className="brand">
-          THE <span>VAULT</span>
+        <div className="topbar-left">
+          <div className="brand">
+            THE <span>VAULT</span>
+          </div>
+          <div className="meta">Season 1 · Devnet</div>
         </div>
-        <div className="meta">Season 1 · Devnet</div>
+        <WalletChip address={address} lamports={lamports} />
       </header>
 
       <section className="map" aria-label="Vault map">
@@ -87,7 +94,12 @@ export default function MapScreen({ progress, onPick }: Props) {
         })}
       </section>
 
-      <p className="foot">Select a vault</p>
+      <div className="map-foot">
+        <p className="foot">Select a vault</p>
+        <button type="button" className="how" onClick={onGuide}>
+          HOW TO PLAY
+        </button>
+      </div>
       <InstallChip />
     </main>
   );
