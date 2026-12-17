@@ -58,6 +58,7 @@ const ERROR_TEXT: Record<string, string> = {
   tx_unconfirmed: "NOT CONFIRMED",
   too_many: "SLOW DOWN",
   bad_tx: "BAD EXTRACT REQUEST",
+  server_error: "SERVER ERROR, TRY AGAIN",
 };
 
 function progressFrom(me: Me): Progress {
