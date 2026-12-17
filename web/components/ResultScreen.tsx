@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { shareRunCard } from "@/lib/sharecard";
 import {
   bestMultiplier,
   formatCredits,
@@ -51,6 +53,33 @@ export default function ResultScreen({
   const entrySol = entry / 1e9;
   const baseSol = Math.max(0, paidSol - bonusSol);
   const net = paidSol - entrySol;
+  const [shareState, setShareState] = useState<"idle" | "busy" | "shared" | "saved" | "error">(
+    "idle",
+  );
+
+  async function share() {
+    if (shareState === "busy") return;
+    setShareState("busy");
+    const res = await shareRunCard({
+      vaultName: vault.name,
+      vaultNum: String(vault.id + 1).padStart(2, "0"),
+      extracted,
+      reason: REASON[outcome.reason] ?? "BANKED",
+      multiplier: outcome.multiplier,
+      equity: outcome.equity,
+      paidSol,
+      entrySol,
+      bonusSol,
+      netSol: net,
+      cleared,
+      dateLabel: new Date().toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    });
+    setShareState(res === "shared" || res === "saved" ? res : "error");
+  }
 
   return (
     <main className="result">
@@ -144,6 +173,23 @@ export default function ResultScreen({
           MAP
         </button>
       </div>
+
+      <button
+        type="button"
+        className="ghost share-btn"
+        onClick={share}
+        disabled={shareState === "busy"}
+      >
+        {shareState === "busy"
+          ? "PREPARING CARD…"
+          : shareState === "shared"
+            ? "SHARED"
+            : shareState === "saved"
+              ? "CARD SAVED"
+              : shareState === "error"
+                ? "TRY SHARE AGAIN"
+                : "SHARE RESULT"}
+      </button>
 
       <p className="fine">{best > 0 ? `BEST ${bestMultiplier(best).toFixed(2)}×` : "DEVNET · TEST FUNDS"}</p>
     </main>

@@ -2720,3 +2720,163 @@ button {
     font-size: 24px;
   }
 }
+
+/* ------------------------------ daily vault ------------------------------ */
+
+.daily {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border: 1px solid rgba(198, 255, 61, 0.32);
+  border-radius: 16px;
+  background: linear-gradient(90deg, rgba(198, 255, 61, 0.1), rgba(198, 255, 61, 0.02));
+  animation: rise 0.36s 0.06s both;
+}
+
+.daily-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.daily-k {
+  color: var(--acid);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.daily-name {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.daily-sub {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.daily-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.daily-play,
+.daily-rank {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+
+.daily-play {
+  border: 1px solid var(--acid);
+  background: var(--acid);
+  color: #05070c;
+  font-weight: 700;
+}
+
+.daily-play:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.daily-rank {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+}
+
+.daily-play:active:not(:disabled),
+.daily-rank:active {
+  transform: scale(0.96);
+}
+
+.daily-tag {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--acid);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+}
+
+.door-daily {
+  margin-top: 8px;
+  color: var(--acid);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+}
+
+.map-tools {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.map-tools .install {
+  margin-top: 0;
+}
+
+.sound-toggle {
+  min-height: 40px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono), monospace;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+
+.sound-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sound-toggle.on {
+  color: var(--acid);
+  border-color: rgba(198, 255, 61, 0.32);
+}
+
+.sound-toggle:active {
+  transform: scale(0.97);
+}
+
+.share-btn {
+  width: 100%;
+  max-width: 340px;
+  margin-top: 10px;
+}
+
+.board-tabs {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}

@@ -1,6 +1,6 @@
 import type { UserRow } from "./db";
 import { rescueRun, userKeypair } from "./chain";
-import { addRunStats, markRunSettled, pendingRuns } from "./users";
+import { addRunStats, markRunSettled, pendingRuns, recordRunResult } from "./users";
 
 const lastSweep = new Map<number, number>();
 const THROTTLE_MS = 30_000;
@@ -27,7 +27,19 @@ export function maybeSweep(user: UserRow): void {
           // Only the caller that flips the flag books the payout (entry was
           // already counted as spent when the run started).
           const first = await markRunSettled(user.id, n);
-          if (first) await addRunStats(user.id, res.paid ?? 0, 0);
+          if (first) {
+            await addRunStats(user.id, res.paid ?? 0, 0);
+            if (res.vaultId != null && res.equity != null) {
+              await recordRunResult(
+                user.id,
+                res.vaultId,
+                res.equity,
+                res.paid ?? 0,
+                res.entryFee ?? 0,
+                Boolean(res.cleared),
+              ).catch(() => {});
+            }
+          }
         }
       }
     } catch (e) {

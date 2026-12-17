@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { buzz, play as sfx, unlockAudio } from "@/lib/sfx";
 import AuthScreen from "./AuthScreen";
 import DoorScreen from "./DoorScreen";
 import Guide from "./Guide";
@@ -218,6 +219,13 @@ export default function Game() {
     screen.kind === "run" ? screen.ctx.erUrl : undefined,
   );
 
+  // Web Audio needs a user gesture on mobile; the first tap anywhere unlocks it.
+  useEffect(() => {
+    const on = () => unlockAudio();
+    window.addEventListener("pointerdown", on, { once: true, passive: true });
+    return () => window.removeEventListener("pointerdown", on);
+  }, []);
+
   const fail = useCallback(
     (e: unknown) => {
       const code = e instanceof ApiError ? e.code : "";
@@ -235,6 +243,8 @@ export default function Game() {
       setEpoch((x) => x + 1);
       syncClock();
       const ctx = await (await rc()).startLiveRun(vault, me.address, custom);
+      sfx("open");
+      buzz(12);
       setScreen({ kind: "run", vault, ctx });
     } catch (e) {
       fail(e);
@@ -250,6 +260,8 @@ export default function Game() {
     setPending("open");
     try {
       const ctx = await (await rc()).liveOpen(screen.ctx, side, leverage);
+      sfx("open");
+      buzz(12);
       setScreen({ ...screen, ctx });
     } catch (e) {
       fail(e);
@@ -262,6 +274,13 @@ export default function Game() {
   async function finish(call: () => Promise<SettleResult>, vault: Vault, ctx: RunView) {
     const s = await call();
     const extracted = s.status === "extracted";
+    if (extracted) {
+      sfx("extract");
+      buzz([15, 40, 25]);
+    } else {
+      sfx("lockdown");
+      buzz([70, 50, 70]);
+    }
     const run: Run = {
       ...toRun(vault, ctx),
       status: extracted ? "extracted" : "locked",
@@ -299,6 +318,8 @@ export default function Game() {
     const { vault, ctx } = screen;
     try {
       const next = await (await rc()).liveClose(ctx);
+      sfx("close");
+      buzz(8);
       setScreen({ ...screen, ctx: next });
       if (next.status === "locked") {
         await finish(async () => (await rc()).liveLockdown(next), vault, next);

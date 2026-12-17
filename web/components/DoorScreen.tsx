@@ -10,6 +10,7 @@ import {
   type CustomConfig,
   type Vault,
 } from "@/lib/vaults";
+import { dailyInfo, formatCountdown } from "@/lib/daily";
 import WalletChip from "./WalletChip";
 
 type Props = {
@@ -37,6 +38,8 @@ export default function DoorScreen({
   const [entry, setEntry] = useState<number>(CUSTOM_ENTRIES[0]);
   const [dur, setDur] = useState<number>(CUSTOM_DURATIONS[1]);
 
+  const daily = dailyInfo();
+  const isDaily = daily.vault.id === vault.id;
   const balance = typeof lamports === "number" ? lamports : 0;
   const affordable = !isCustom || balance >= entry + 5_000_000;
 
@@ -63,6 +66,11 @@ export default function DoorScreen({
         <h1>{vault.name}</h1>
         <p className="door-rule">{vault.rule}</p>
         <p className="door-asset mono">TRADES {vault.asset} · USD</p>
+        {isDaily && (
+          <p className="door-daily mono">
+            DAILY VAULT · RESETS IN {formatCountdown(daily.resetsAt - Date.now())}
+          </p>
+        )}
 
         {vault.brief && vault.brief.length > 0 && (
           <section className="dynamics" aria-label="Vault dynamics">

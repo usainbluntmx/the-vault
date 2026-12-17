@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/session";
 import { ChainError, settleRun, userKeypair } from "@/lib/server/chain";
-import { addRunStats, markRunSettled } from "@/lib/server/users";
+import { addRunStats, markRunSettled, recordRunResult } from "@/lib/server/users";
 import { parseNonce, rateLimit } from "@/lib/server/guard";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +22,14 @@ export async function POST(req: Request) {
     await markRunSettled(user.id, nonce.toString()).catch(() => {});
     // Entry was already booked as spent at start; only the payout is new.
     await addRunStats(user.id, result.paid, 0).catch((e) => console.error("stats", e));
+    await recordRunResult(
+      user.id,
+      result.vaultId,
+      result.equity,
+      result.paid,
+      result.entryFee,
+      result.cleared,
+    ).catch((e) => console.error("result", e));
     return NextResponse.json(result);
   } catch (e) {
     if (e instanceof ChainError) {

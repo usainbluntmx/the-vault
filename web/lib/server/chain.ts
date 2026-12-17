@@ -335,6 +335,7 @@ export async function settleRun(
   runs: number;
   status: string;
   equity: number;
+  vaultId: number;
 }> {
   const connection = baseConnection();
   // Already settled (e.g. by the abandoned-run sweep): the account is closed.
@@ -410,6 +411,7 @@ export async function settleRun(
     runs: Number(progressAccount.runs ?? 0),
     status,
     equity: Number(runAccount.equityAtEnd),
+    vaultId,
   };
 }
 
@@ -449,7 +451,14 @@ export async function progressForMany(players: PublicKey[]): Promise<(ProgressVi
 export async function rescueRun(
   player: Keypair,
   nonce: bigint,
-): Promise<{ status: "settled" | "gone" | "active"; paid?: number }> {
+): Promise<{
+  status: "settled" | "gone" | "active";
+  paid?: number;
+  vaultId?: number;
+  equity?: number;
+  entryFee?: number;
+  cleared?: boolean;
+}> {
   const run = runPda(player.publicKey, nonce);
   const st = await getDelegationStatus(run).catch(() => null);
   if (st?.isDelegated && st.fqdn) {
@@ -493,7 +502,14 @@ export async function rescueRun(
   if (!info || !info.owner.equals(PROGRAM_ID)) return { status: "gone" };
   try {
     const result = await settleRun(player, nonce);
-    return { status: "settled", paid: result.paid };
+    return {
+      status: "settled",
+      paid: result.paid,
+      vaultId: result.vaultId,
+      equity: result.equity,
+      entryFee: result.entryFee,
+      cleared: result.cleared,
+    };
   } catch {
     return { status: "active" };
   }

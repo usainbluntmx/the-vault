@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
-import { boardRows } from "@/lib/server/users";
+import { boardRows, dailyBoard } from "@/lib/server/users";
 import { progressForMany } from "@/lib/server/chain";
+import { dailyInfo, dayNumber } from "@/lib/daily";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +13,38 @@ type Cached = { at: number; wallets: string[]; progress: unknown };
 let cache: Cached | null = null;
 const CACHE_MS = 15_000;
 
-/** GET: global season standings, ranked by net SOL (paid out - entries). */
-export async function GET() {
+/**
+ * GET: global season standings (default) or ?period=day for today's Daily Vault
+ * board, ranked by best multiplier (equity / 1,000) on that vault.
+ */
+export async function GET(req: Request) {
   try {
     const me = await currentUser().catch(() => null);
+    const period = new URL(req.url).searchParams.get("period") === "day" ? "day" : "season";
+    if (period === "day") {
+      const daily = dailyInfo();
+      const n = dayNumber();
+      const rows = await dailyBoard(daily.vault.id, n * 86_400, (n + 1) * 86_400);
+      const list = rows.map((r, i) => ({
+        rank: i + 1,
+        tag: short(r.wallet),
+        // equity is 1e9-fixed credits; the bankroll is 1,000 credits.
+        multiplier: r.best / 1e12,
+        runs: r.runs,
+        you: Boolean(me && me.id === r.id),
+      }));
+      const mine = list.find((x) => x.you) ?? null;
+      return NextResponse.json({
+        period: "day",
+        vaultId: daily.vault.id,
+        vaultName: daily.vault.name,
+        dayKey: daily.dayKey,
+        resetsAt: daily.resetsAt,
+        rows: list.slice(0, 20),
+        total: list.length,
+        you: mine ? { rank: mine.rank, multiplier: mine.multiplier, runs: mine.runs } : null,
+      });
+    }
     const rows = await boardRows();
 
     // Chain progress is read in batches of 100 with a short cache: the board is

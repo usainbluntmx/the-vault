@@ -1,10 +1,13 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { bestMultiplier } from "@/lib/game";
+import { dailyInfo, formatCountdown } from "@/lib/daily";
 import type { Progress } from "@/lib/progress";
 import { VAULTS, type Vault } from "@/lib/vaults";
 import Dock from "./Dock";
 import { InstallChip } from "./PWA";
+import SoundToggle from "./SoundToggle";
 import WalletChip from "./WalletChip";
 
 type Props = {
@@ -54,6 +57,18 @@ export default function MapScreen({
   const clearedCount = progress.cleared.length;
   const rank = RANKS[Math.min(clearedCount, RANKS.length - 1)];
   const bankedSol = ((stats?.banked ?? 0) / 1e9).toFixed(3);
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  const daily = dailyInfo(now);
+  const dailyUnlocked =
+    !daily.vault.locked &&
+    (daily.vault.requires == null || progress.cleared.includes(daily.vault.requires));
+  const resetsIn = formatCountdown(daily.resetsAt - now);
+
   return (
     <main className="shell">
       <header className="topbar">
@@ -81,6 +96,29 @@ export default function MapScreen({
         </div>
       </section>
 
+      <section className="daily" aria-label="Daily vault">
+        <div className="daily-info">
+          <span className="daily-k mono">
+            DAILY VAULT {dailyUnlocked ? "" : "· LOCKED"} · RESETS IN {resetsIn}
+          </span>
+          <span className="daily-name">{daily.vault.name}</span>
+          <span className="daily-sub mono">{daily.vault.rule}</span>
+        </div>
+        <div className="daily-actions">
+          <button
+            type="button"
+            className="daily-play"
+            onClick={() => dailyUnlocked && onPick(daily.vault)}
+            disabled={!dailyUnlocked}
+          >
+            {dailyUnlocked ? "PLAY" : "LOCKED"}
+          </button>
+          <button type="button" className="daily-rank" onClick={onBoard}>
+            RANK
+          </button>
+        </div>
+      </section>
+
       <section className="map" aria-label="Vault map">
         {VAULTS.map((vault) => {
           const best = progress.best[vault.id] ?? 0;
@@ -104,6 +142,9 @@ export default function MapScreen({
               <span className="node-copy">
                 <span className="name">{vault.name}</span>
                 <span className="rule">{vault.rule}</span>
+                {vault.id === daily.vault.id && (
+                  <span className="daily-tag mono">DAILY · {resetsIn} LEFT</span>
+                )}
               </span>
               <span className="right">
                 {locked ? (
@@ -132,7 +173,10 @@ export default function MapScreen({
         })}
       </section>
 
-      <InstallChip />
+      <div className="map-tools">
+        <InstallChip />
+        <SoundToggle />
+      </div>
       <Dock active="map" onProfile={onProfile} onBoard={onBoard} onGuide={onGuide} />
     </main>
   );

@@ -13,6 +13,7 @@ import {
   type Side,
 } from "@/lib/game";
 import { leverageOptionsFor, type Vault } from "@/lib/vaults";
+import { play as sfx } from "@/lib/sfx";
 
 type Props = {
   vault: Vault;
@@ -108,6 +109,22 @@ export default function RunScreen({
   const delta = equity - run.bankroll;
 
   const expired = left <= 0;
+
+  // Countdown ticks for the last 5 seconds (pitch rises as time runs out).
+  const lastTick = useRef(-1);
+  useEffect(() => {
+    if (run.status !== "open") return;
+    if (left > 5000 || left <= 0) {
+      lastTick.current = -1;
+      return;
+    }
+    const sec = Math.ceil(left / 1000);
+    if (sec !== lastTick.current) {
+      lastTick.current = sec;
+      sfx("tick", Math.max(0, 5 - sec));
+    }
+  }, [left, run.status]);
+
   const onExpireRef = useRef(onExpire);
   onExpireRef.current = onExpire;
   // Retry until the run actually closes: the parent ignores the call while a

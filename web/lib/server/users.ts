@@ -108,6 +108,58 @@ export async function addRunStats(
   await sql`update vault_users set banked = banked + ${bankedLamports}, spent = spent + ${spentLamports}, runs = runs + 1 where id = ${userId}`;
 }
 
+/** One settled run: feeds the daily leaderboard (best multiplier of the day). */
+export async function recordRunResult(
+  userId: number,
+  vaultId: number,
+  equity: number,
+  paid: number,
+  entryFee: number,
+  cleared: boolean,
+): Promise<void> {
+  await ensureSchema();
+  const sql = db();
+  await sql`
+    insert into vault_results (user_id, vault_id, equity, paid, entry_fee, cleared)
+    values (${userId}, ${vaultId}, ${equity}, ${paid}, ${entryFee}, ${cleared})
+  `;
+}
+
+export type DailyRow = {
+  id: number;
+  wallet: string;
+  best: number;
+  runs: number;
+};
+
+/** Today's (UTC) best run per player on the daily vault. */
+export async function dailyBoard(
+  vaultId: number,
+  fromSec: number,
+  toSec: number,
+): Promise<DailyRow[]> {
+  await ensureSchema();
+  const sql = db();
+  const rows = await sql<DailyRow[]>`
+    select r.user_id as id, u.wallet, max(r.equity) as best, count(*)::int as runs
+    from vault_results r
+    join vault_users u on u.id = r.user_id
+    where r.vault_id = ${vaultId}
+      and r.equity > 0
+      and r.created_at >= to_timestamp(${fromSec})
+      and r.created_at < to_timestamp(${toSec})
+    group by r.user_id, u.wallet, u.created_at
+    order by best desc, runs desc, u.created_at asc
+    limit 200
+  `;
+  return rows.map((r) => ({
+    id: Number(r.id),
+    wallet: r.wallet,
+    best: Number(r.best ?? 0),
+    runs: Number(r.runs ?? 0),
+  }));
+}
+
 export type BoardRow = {
   id: number;
   wallet: string;
