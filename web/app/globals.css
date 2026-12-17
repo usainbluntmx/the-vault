@@ -2475,9 +2475,10 @@ button {
 
 @media (max-width: 360px) {
   .dock-item {
-    min-width: 72px;
-    padding: 6px 8px 5px;
+    min-width: 63px;
+    padding: 6px 5px 5px;
     font-size: 8px;
+    letter-spacing: 0.06em;
   }
   .dock-icon {
     width: 19px;

@@ -133,7 +133,7 @@ export default function MapScreen({
       </section>
 
       <InstallChip />
-      <Dock onProfile={onProfile} onBoard={onBoard} onGuide={onGuide} />
+      <Dock active="map" onProfile={onProfile} onBoard={onBoard} onGuide={onGuide} />
     </main>
   );
 }

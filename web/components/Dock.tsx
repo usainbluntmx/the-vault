@@ -1,14 +1,15 @@
 "use client";
 
 type Props = {
-  /** Which tab is the current screen (null when the dock sits over the map). */
-  active?: "profile" | "board" | null;
+  /** Which tab is the current screen. */
+  active?: "map" | "profile" | "board" | null;
+  onMap?: () => void;
   onProfile?: () => void;
   onBoard?: () => void;
   onGuide?: () => void;
 };
 
-function Icon({ name }: { name: "profile" | "ranks" | "guide" }) {
+function Icon({ name }: { name: "map" | "profile" | "ranks" | "guide" }) {
   return (
     <svg
       className="dock-icon"
@@ -21,6 +22,13 @@ function Icon({ name }: { name: "profile" | "ranks" | "guide" }) {
       aria-hidden="true"
       focusable="false"
     >
+      {name === "map" && (
+        <>
+          <path d="M4 6.5 9 4.5l6 2 5-2v13l-5 2-6-2-5 2v-13Z" />
+          <path d="M9 4.5v13" />
+          <path d="M15 6.5v13" />
+        </>
+      )}
       {name === "profile" && (
         <>
           <circle cx="12" cy="8" r="3.8" />
@@ -48,10 +56,19 @@ function Icon({ name }: { name: "profile" | "ranks" | "guide" }) {
   );
 }
 
-export default function Dock({ active = null, onProfile, onBoard, onGuide }: Props) {
+export default function Dock({ active = null, onMap, onProfile, onBoard, onGuide }: Props) {
   return (
     <nav className="dock" aria-label="Sections">
       <div className="dock-inner">
+        <button
+          type="button"
+          className="dock-item"
+          aria-current={active === "map" ? "page" : undefined}
+          onClick={() => active !== "map" && onMap?.()}
+        >
+          <Icon name="map" />
+          <span>MAP</span>
+        </button>
         <button
           type="button"
           className="dock-item"

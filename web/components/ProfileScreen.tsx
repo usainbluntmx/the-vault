@@ -103,7 +103,7 @@ export default function ProfileScreen({
         SIGN OUT
       </button>
 
-      <Dock active="profile" onProfile={onBack} onBoard={onRanks} onGuide={onGuide ?? onBack} />
+      <Dock active="profile" onMap={onBack} onBoard={onRanks} onGuide={onGuide ?? onBack} />
     </main>
   );
 }

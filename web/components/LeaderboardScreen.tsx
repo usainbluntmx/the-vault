@@ -113,7 +113,7 @@ export default function LeaderboardScreen({ onBack, onProfile, onGuide, initial 
           YOUR POSITION · #{you.rank} OF {data.total}
         </p>
       )}
-      <Dock active="board" onProfile={onProfile} onBoard={undefined} onGuide={onGuide} />
+      <Dock active="board" onMap={onBack} onProfile={onProfile} onGuide={onGuide} />
     </main>
   );
 }
