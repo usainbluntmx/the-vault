@@ -208,7 +208,7 @@ y el pipeline de deploy en Dokploy.
 4. **Video demo 40–60 s** (una run ganada y una perdida).
 
 ### P1 — producto (post-demo, devnet)
-5. **Recuperación de contraseña** y cambio de correo.
+5. ~~**Recuperación de contraseña**~~ — hecho: código de recuperación de un solo uso (12 chars, hash sha256, rotado al usarse, revoca sesiones); pantalla en signup, `POST /api/auth/recover` con "FORGOT PASSWORD?" y rotación desde PROFILE. Falta solo cambio de correo.
 6. **Wallet connect no custodial** (Phantom/Solflare) para quien ya tiene wallet; mantiene custodial como opción rápida.
 7. **Bots de práctica** (modo solo con un bot simple; ítem D del alcance).
 8. **Analytics mínimo de rondas** (embudo: signup → run → extract) y error tracking.
