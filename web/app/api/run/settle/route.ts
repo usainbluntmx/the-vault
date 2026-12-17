@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/session";
 import { ChainError, settleRun, userKeypair } from "@/lib/server/chain";
 import { addRunStats } from "@/lib/server/users";
+import { parseNonce } from "@/lib/server/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +12,7 @@ export async function POST(req: Request) {
     const user = await currentUser();
     if (!user) return NextResponse.json({ error: "unauth" }, { status: 401 });
     const body = (await req.json().catch(() => null)) as { nonce?: unknown } | null;
-    const nonce = typeof body?.nonce === "string" || typeof body?.nonce === "number" ? BigInt(body.nonce) : null;
+    const nonce = parseNonce(body?.nonce);
     if (nonce === null) return NextResponse.json({ error: "bad_request" }, { status: 400 });
     const player = userKeypair(user.secret_enc);
     const result = await settleRun(player, nonce);

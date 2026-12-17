@@ -38,6 +38,7 @@ export async function POST(req: Request) {
     const player = userKeypair(user.secret_enc);
 
     let custom: CustomConfig | undefined;
+    const neededEntry = vault.custom ? undefined : vault.entryLamports;
     if (vault.custom) {
       const raw = (body?.custom ?? null) as {
         leverage?: unknown;
@@ -60,13 +61,14 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: "locked" }, { status: 403 });
         }
       }
-      const balance = await baseConnection()
-        .getBalance(player.publicKey)
-        .catch(() => 0);
-      if (balance < entryLamports + 5_000_000) {
-        return NextResponse.json({ error: "low_balance" }, { status: 400 });
-      }
       custom = { leverage, durationSecs, entryLamports };
+    }
+    const entryNeeded = custom ? custom.entryLamports : (neededEntry as number);
+    const balance = await baseConnection()
+      .getBalance(player.publicKey)
+      .catch(() => 0);
+    if (balance < entryNeeded + 5_000_000) {
+      return NextResponse.json({ error: "low_balance" }, { status: 400 });
     }
 
     const result = await startRun({ player, vaultId, sessionPubkey, custom });

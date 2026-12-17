@@ -15,14 +15,14 @@ export async function GET() {
       await sql`select 1`;
       out.db = "ok";
     }
-  } catch (e) {
-    out.db = `error: ${(e as Error).message}`;
+  } catch {
+    out.db = "error";
     out.ok = false;
   }
   try {
     out.house = `${(await houseBalance()) / 1e9} SOL`;
-  } catch (e) {
-    out.house = `error: ${(e as Error).message}`;
+  } catch {
+    out.house = "error";
     out.ok = false;
   }
   out.env = {

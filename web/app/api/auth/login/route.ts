@@ -1,14 +1,20 @@
 import { NextResponse } from "next/server";
 import { createSession, login } from "@/lib/server/users";
 import { setSessionCookie } from "@/lib/server/session";
+import { MAX_PASSWORD, clientIp, rateLimit } from "@/lib/server/guard";
 
 export async function POST(req: Request) {
   try {
     if (!process.env.DATABASE_URL) return NextResponse.json({ error: "no_db" }, { status: 503 });
+    if (!rateLimit(`login:${clientIp(req)}`, 12, 5 * 60_000)) {
+      return NextResponse.json({ error: "too_many" }, { status: 429 });
+    }
     const body = (await req.json().catch(() => null)) as { email?: unknown; password?: unknown } | null;
     const email = typeof body?.email === "string" ? body.email : "";
     const password = typeof body?.password === "string" ? body.password : "";
-    if (!email || !password) return NextResponse.json({ error: "bad_credentials" }, { status: 400 });
+    if (!email || !password || password.length > MAX_PASSWORD) {
+      return NextResponse.json({ error: "bad_credentials" }, { status: 400 });
+    }
     const user = await login(email, password);
     if (!user) return NextResponse.json({ error: "bad_credentials" }, { status: 401 });
     const token = await createSession(user.id);

@@ -92,6 +92,17 @@ export default function ProfileScreen({
         </div>
       </section>
 
+      <button
+        type="button"
+        className="ghost profile-out"
+        onClick={async () => {
+          await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+          window.location.reload();
+        }}
+      >
+        SIGN OUT
+      </button>
+
       <Dock active="profile" onProfile={onBack} onBoard={onRanks} onGuide={onGuide ?? onBack} />
     </main>
   );

@@ -78,8 +78,20 @@ export function housePda(): PublicKey {
 
 /* ------------------------------ connections ------------------------------- */
 
+const CONNECTIONS = new Map<string, Connection>();
+
+/** One Connection per endpoint: polling must not open a fresh client each tick. */
+export function connectionFor(url: string): Connection {
+  let c = CONNECTIONS.get(url);
+  if (!c) {
+    c = new Connection(url, { commitment: "confirmed" });
+    CONNECTIONS.set(url, c);
+  }
+  return c;
+}
+
 export function baseConnection(): Connection {
-  return new Connection(BASE_RPC, { commitment: "confirmed" });
+  return connectionFor(BASE_RPC);
 }
 
 function readOnlyWallet(pubkey: PublicKey) {
@@ -132,7 +144,7 @@ export async function erConnection(
   const status = await getDelegationStatus(account);
   if (!status.isDelegated || !status.fqdn) return null;
   const url = normaliseFqdn(status.fqdn);
-  return { connection: new Connection(url, { commitment: "confirmed" }), url, status };
+  return { connection: connectionFor(url), url, status };
 }
 
 /** Polls the router until the account is delegated (or back on base). */
@@ -250,17 +262,34 @@ export async function readPrice(
   return value === null ? null : Number(value) / FIXED;
 }
 
-/** Newest price across the devnet rollups, falling back to the base layer. */
+/**
+ * Newest price across the devnet rollups + base layer. All endpoints are read
+ * in parallel and the freshest `publishTime` wins, so one lagging rollup can't
+ * freeze the chart. Prices older than STALE_SECS are dropped unless every
+ * source is stale (then the freshest of those is returned).
+ */
 export async function readPriceLive(feed: PublicKey = FEEDS.SOL.address): Promise<number | null> {
-  for (const url of ER_SCAN) {
+  const read = async (url: string): Promise<FeedPrice | null> => {
     try {
-      const price = await readPrice(new Connection(url, { commitment: "confirmed" }), feed);
-      if (price && price > 0) return price;
+      const info = await connectionFor(url).getAccountInfo(feed);
+      if (!info) return null;
+      return decodePrice(Buffer.from(info.data));
     } catch {
-      /* try the next rollup */
+      return null;
     }
-  }
-  return readPrice(baseConnection(), feed);
+  };
+  const results = await Promise.all([...ER_SCAN, BASE_RPC].map(read));
+  const freshest = (onlyFresh: boolean): FeedPrice | null => {
+    let best: FeedPrice | null = null;
+    for (const r of results) {
+      if (!r) continue;
+      if (onlyFresh && r.ageSecs > 10) continue;
+      if (!best || r.publishTime > best.publishTime) best = r;
+    }
+    return best;
+  };
+  const p = freshest(true) ?? freshest(false);
+  return p ? p.price : null;
 }
 
 /* --------------------------------- accounts ------------------------------- */

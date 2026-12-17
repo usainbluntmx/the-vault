@@ -19,9 +19,19 @@ type Props = {
   lamports?: number;
   onEnter: (custom?: CustomConfig) => void;
   onBack: () => void;
+  /** start_run + delegate are in flight. */
+  busy?: boolean;
 };
 
-export default function DoorScreen({ vault, best, address, lamports, onEnter, onBack }: Props) {
+export default function DoorScreen({
+  vault,
+  best,
+  address,
+  lamports,
+  onEnter,
+  onBack,
+  busy = false,
+}: Props) {
   const isCustom = Boolean(vault.custom);
   const [lev, setLev] = useState<number>(CUSTOM_LEVERAGES[0]);
   const [entry, setEntry] = useState<number>(CUSTOM_ENTRIES[0]);
@@ -37,7 +47,7 @@ export default function DoorScreen({ vault, best, address, lamports, onEnter, on
   const bonusLamports = clearBonusLamports({ entryLamports });
 
   function enter() {
-    if (!affordable) return;
+    if (!affordable || busy) return;
     onEnter(isCustom ? { leverage: lev, durationSecs: dur, entryLamports: entry } : undefined);
   }
 
@@ -142,8 +152,14 @@ export default function DoorScreen({ vault, best, address, lamports, onEnter, on
 
         <WalletChip address={address} lamports={lamports} />
 
-        <button type="button" className="cta" onClick={enter} disabled={!affordable}>
-          ENTER
+        <button
+          type="button"
+          className="cta"
+          onClick={enter}
+          disabled={!affordable || busy}
+          aria-busy={busy || undefined}
+        >
+          {busy ? "OPENING THE VAULT…" : "ENTER"}
         </button>
 
         <p className="fine">

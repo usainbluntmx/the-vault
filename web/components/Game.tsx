@@ -12,16 +12,20 @@ import RunScreen from "./RunScreen";
 import type { PriceSample } from "./Chart";
 import { BANKROLL, type Run, type Side } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
-import type { CustomConfig, Vault } from "@/lib/vaults";
+import { VAULTS, type CustomConfig, type Vault } from "@/lib/vaults";
 import {
   ApiError,
   claimFaucet,
+  clearRun,
   getMe,
   liveClose,
   liveExtract,
   liveLockdown,
   liveOpen,
+  liveResume,
+  loadRun,
   readLivePrice,
+  refreshRunView,
   startLiveRun,
   type Me,
   type RunView,
@@ -63,6 +67,7 @@ const ERROR_TEXT: Record<string, string> = {
   faucet_failed: "FAUCET FAILED",
   already_funded: "ALREADY FUNDED",
   network: "NO SIGNAL",
+  tx_unconfirmed: "NOT CONFIRMED",
 };
 
 function progressFrom(me: Me): Progress {
@@ -113,18 +118,21 @@ function useLivePrice(asset: string, fast: boolean, epoch: number) {
   useEffect(() => {
     let alive = true;
     let last = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
       const p = await readLivePrice(asset).catch(() => null);
-      if (!alive || !p || p <= 0 || p === last) return;
-      last = p;
-      setPrice(p);
-      setSamples((s) => [...s.slice(-420), { t: Date.now(), p }]);
+      if (alive && p && p > 0 && p !== last) {
+        last = p;
+        setPrice(p);
+        setSamples((s) => [...s.slice(-420), { t: Date.now(), p }]);
+      }
+      // Chained timeout: the next poll only starts after this one settles.
+      if (alive) timer = setTimeout(tick, fast ? 420 : 2500);
     };
     tick();
-    const id = setInterval(tick, fast ? 420 : 2500);
     return () => {
       alive = false;
-      clearInterval(id);
+      if (timer) clearTimeout(timer);
     };
   }, [asset, fast]);
 
@@ -137,6 +145,7 @@ export default function Game() {
   const [progress, setProgress] = useState<Progress>({ best: {}, cleared: [] });
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<"enter" | "open" | "close" | "extract" | null>(null);
   const [epoch, setEpoch] = useState(0);
   const [guide, setGuide] = useState(false);
   const lastCustom = useRef<CustomConfig | undefined>(undefined);
@@ -204,6 +213,7 @@ export default function Game() {
   async function enter(vault: Vault, custom?: CustomConfig) {
     if (!me?.address || busy) return;
     setBusy(true);
+    setPending("enter");
     lastCustom.current = custom;
     try {
       setEpoch((x) => x + 1);
@@ -213,12 +223,14 @@ export default function Game() {
       fail(e);
     } finally {
       setBusy(false);
+      setPending(null);
     }
   }
 
   async function open(side: Side, leverage: number) {
     if (screen.kind !== "run" || busy) return;
     setBusy(true);
+    setPending("open");
     try {
       const ctx = await liveOpen(screen.ctx, side, leverage);
       setScreen({ ...screen, ctx });
@@ -226,6 +238,7 @@ export default function Game() {
       fail(e);
     } finally {
       setBusy(false);
+      setPending(null);
     }
   }
 
@@ -260,6 +273,7 @@ export default function Game() {
   async function close() {
     if (screen.kind !== "run" || busy) return;
     setBusy(true);
+    setPending("close");
     const { vault, ctx } = screen;
     try {
       const next = await liveClose(ctx);
@@ -271,26 +285,34 @@ export default function Game() {
       fail(e);
     } finally {
       setBusy(false);
+      setPending(null);
     }
   }
 
   async function extract() {
     if (screen.kind !== "run" || busy) return;
     setBusy(true);
+    setPending("extract");
     const { vault, ctx } = screen;
     try {
       await finish(() => liveExtract(ctx), vault, ctx);
     } catch (e) {
-      // Clock race: EXTRACT tapped with ~1s left can land after the deadline.
-      // The chain refuses the extract; settle the run as locked instead of
-      // leaving the player on a dead end.
+      // Recover from the run's real on-chain state instead of blindly locking
+      // down: if the extract landed but commit/settle failed we finish it as
+      // EXTRACTED; only an actually expired open run is locked.
       try {
-        await finish(() => liveLockdown(ctx), vault, ctx);
+        const res = await liveResume(ctx);
+        if (res) {
+          await finish(async () => res, vault, ctx);
+        } else {
+          fail(e);
+        }
       } catch {
         fail(e);
       }
     } finally {
       setBusy(false);
+      setPending(null);
     }
   }
 
@@ -310,14 +332,50 @@ export default function Game() {
   async function expire() {
     if (screen.kind !== "run" || busy) return;
     setBusy(true);
+    setPending("extract");
     try {
       await finish(() => liveLockdown(screen.ctx), screen.vault, screen.ctx);
     } catch (e) {
       fail(e);
     } finally {
       setBusy(false);
+      setPending(null);
     }
   }
+
+  // Resume a run left behind by a reload/tab restore (session key lives in
+  // sessionStorage). If time is up, settle it as locked so it isn't orphaned.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!me?.signedIn || resumed.current) return;
+    resumed.current = true;
+    const saved = loadRun();
+    if (!saved) return;
+    const vault = VAULTS.find((v) => v.id === saved.vaultId);
+    if (!vault) {
+      clearRun();
+      return;
+    }
+    (async () => {
+      try {
+        const view = await refreshRunView(saved);
+        if (view.status === "open" && Date.now() < view.deadline) {
+          setEpoch((x) => x + 1);
+          setScreen({ kind: "run", vault, ctx: view });
+          return;
+        }
+        const res = await liveResume(view);
+        if (!res) {
+          clearRun();
+          return;
+        }
+        await finish(async () => res, vault, view);
+      } catch {
+        clearRun();
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?.signedIn]);
 
   if (!me) {
     return <main className="shell" />;
@@ -384,6 +442,7 @@ export default function Game() {
         lamports={me.balance}
         onEnter={(custom) => enter(screen.vault, custom)}
         onBack={() => setScreen({ kind: "map" })}
+        busy={pending === "enter"}
       />
     );
   } else if (screen.kind === "run") {
@@ -399,7 +458,11 @@ export default function Game() {
         onClose={close}
         onExtract={extract}
         onExpire={expire}
-        onExit={() => setScreen({ kind: "map" })}
+        onExit={() => {
+          clearRun();
+          setScreen({ kind: "map" });
+        }}
+        pending={pending === "enter" ? null : pending}
       />
     );
   } else {

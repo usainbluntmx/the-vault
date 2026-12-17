@@ -8,6 +8,17 @@ import type { CustomConfig, Vault } from "./vaults";
 
 const FIXED = 1_000_000_000;
 
+/** Reuse one client Connection per ER endpoint across run actions. */
+const erCons = new Map<string, Connection>();
+function erConnection(url: string): Connection {
+  let c = erCons.get(url);
+  if (!c) {
+    c = new Connection(url, "confirmed");
+    erCons.set(url, c);
+  }
+  return c;
+}
+
 export class ApiError extends Error {
   code: string;
   constructor(code: string, message?: string) {
@@ -48,6 +59,8 @@ export async function claimFaucet(): Promise<void> {
 }
 
 export type RunView = {
+  /** Vault row this run belongs to (for resuming after a reload). */
+  vaultId?: number;
   nonce: string;
   run: string;
   erUrl: string;
@@ -140,7 +153,7 @@ function mapRun(raw: any, base: Omit<RunView, "status" | "bankroll" | "realized"
 }
 
 async function fetchRunView(ctx: Omit<RunView, "status" | "bankroll" | "realized" | "side" | "notional" | "entryPrice" | "startTs" | "deadline" | "trades" | "costSecs" | "drainSecs" | "capBps" | "clearBps" | "maxLeverage" | "modifiers">): Promise<RunView> {
-  const er = new Connection(ctx.erUrl, "confirmed");
+  const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
   const raw: any = await program.account.run.fetch(new PublicKey(ctx.run));
   return mapRun(raw, ctx);
@@ -158,6 +171,7 @@ export async function startLiveRun(
     ...(custom ? { custom } : {}),
   });
   const base = {
+    vaultId: vault.id,
     nonce: started.nonce,
     run: started.run,
     erUrl: started.erUrl,
@@ -165,11 +179,65 @@ export async function startLiveRun(
     player,
     feed: FEEDS[vault.asset].address,
   };
-  return fetchRunView(base);
+  const view = await fetchRunView(base);
+  saveRun(view);
+  return view;
+}
+
+/* --------------------------- run persistence ------------------------------ */
+// The session key only exists in memory; without this a reload mid-run loses
+// the run (the entry is already paid). sessionStorage is per-tab and cleared
+// on exit; the key can only trade/close this single run, never extract funds.
+
+const RUN_KEY = "vault_run_v1";
+
+export function saveRun(ctx: RunView): void {
+  try {
+    sessionStorage.setItem(
+      RUN_KEY,
+      JSON.stringify({
+        ...ctx,
+        feed: ctx.feed.toBase58(),
+        session: Array.from(ctx.session.secretKey),
+      }),
+    );
+  } catch {
+    /* private mode: resume just won't be available */
+  }
+}
+
+export function loadRun(): RunView | null {
+  try {
+    const raw = sessionStorage.getItem(RUN_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    return {
+      ...o,
+      feed: new PublicKey(o.feed),
+      session: Keypair.fromSecretKey(Uint8Array.from(o.session)),
+    } as RunView;
+  } catch {
+    return null;
+  }
+}
+
+export function clearRun(): void {
+  try {
+    sessionStorage.removeItem(RUN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Re-read the run from the ER (used when resuming after a reload). */
+export async function refreshRunView(ctx: RunView): Promise<RunView> {
+  const view = await fetchRunView(ctx);
+  saveRun(view);
+  return view;
 }
 
 export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Promise<RunView> {
-  const er = new Connection(ctx.erUrl, "confirmed");
+  const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
   await sendEr(
     er,
@@ -180,11 +248,13 @@ export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Pr
       feed: ctx.feed,
     }),
   );
-  return fetchRunView(ctx);
+  const view = await fetchRunView(ctx);
+  saveRun(view);
+  return view;
 }
 
 export async function liveClose(ctx: RunView): Promise<RunView> {
-  const er = new Connection(ctx.erUrl, "confirmed");
+  const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
   await sendEr(
     er,
@@ -195,11 +265,13 @@ export async function liveClose(ctx: RunView): Promise<RunView> {
       feed: ctx.feed,
     }),
   );
-  return fetchRunView(ctx);
+  const view = await fetchRunView(ctx);
+  saveRun(view);
+  return view;
 }
 
 async function commitRun(ctx: RunView): Promise<void> {
-  const er = new Connection(ctx.erUrl, "confirmed");
+  const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
   await sendEr(
     er,
@@ -231,7 +303,7 @@ export type SettleResult = {
 
 /** Extract: the client builds + signs the ER tx, the API adds the player signature. */
 export async function liveExtract(ctx: RunView): Promise<SettleResult> {
-  const er = new Connection(ctx.erUrl, "confirmed");
+  const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
   const tx: Transaction = await program.methods
     .extract(new anchor.BN(ctx.nonce))
@@ -250,12 +322,42 @@ export async function liveExtract(ctx: RunView): Promise<SettleResult> {
     tx: tx.serialize({ requireAllSignatures: false }).toString("base64"),
   });
   await commitRun(ctx);
-  return api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
+  const settled = await api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
+  clearRun();
+  return settled;
+}
+
+/**
+ * After an ambiguous EXTRACT failure, look at the run on chain and finish the
+ * right way: settle it if it already extracted, lock it down only if the clock
+ * expired while it was still open. Returns null when the run is still open
+ * with time left (the player can just tap EXTRACT again).
+ */
+export async function liveResume(ctx: RunView): Promise<SettleResult | null> {
+  let view: RunView;
+  try {
+    view = await fetchRunView(ctx);
+  } catch {
+    // Already committed back to base (or gone): try settling directly.
+    return api<SettleResult>("/api/run/settle", { nonce: ctx.nonce }).catch(() => null);
+  }
+  if (view.status === "open") {
+    if (Date.now() < view.deadline) return null;
+    return liveLockdown(view);
+  }
+  try {
+    await commitRun(view);
+  } catch {
+    // Already committed/undelegated.
+  }
+  const settled = await api<SettleResult>("/api/run/settle", { nonce: view.nonce });
+  clearRun();
+  return settled;
 }
 
 /** Clock ran out or liquidated: session locks the run, no player signature needed. */
 export async function liveLockdown(ctx: RunView): Promise<SettleResult> {
-  const er = new Connection(ctx.erUrl, "confirmed");
+  const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
   await sendEr(
     er,
@@ -266,7 +368,9 @@ export async function liveLockdown(ctx: RunView): Promise<SettleResult> {
     }),
   );
   await commitRun(ctx);
-  return api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
+  const settled = await api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
+  clearRun();
+  return settled;
 }
 
 export async function readLivePrice(asset: string): Promise<number | null> {

@@ -1,6 +1,6 @@
 # DEPLOY — THE VAULT web on Dokploy
 
-Compose service: `web` (Next 15 standalone, port 3000) + `db` (postgres:17-alpine,
+Compose service: `web` (Next 15 standalone, port 3100) + `db` (postgres:17-alpine,
 internal network only, volume `vault-db`). Traefik labels route `${VAULT_DOMAIN}`
 with `letsencrypt`. The DB schema is created lazily by the app (`ensureSchema`)
 on first query: no init scripts, no migration step.

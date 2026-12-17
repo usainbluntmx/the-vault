@@ -1,7 +1,7 @@
 // THE VAULT service worker.
 // Caches the app shell and static assets only. Same-origin GETs. It never
 // touches the chain: RPC, ER endpoints, price feeds and /api are not ours.
-const VERSION = "the-vault-v2";
+const VERSION = "the-vault-v3";
 const SHELL = "/";
 const PRECACHE = [
   SHELL,
@@ -44,16 +44,22 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  // Navigations: network first, cached shell when offline.
+  // Navigations: network first, cached page (or shell) when offline.
   if (req.mode === "navigate") {
+    const key = url.pathname === "/play" ? "/play" : SHELL;
     event.respondWith(
       fetch(req)
         .then((res) => {
           const copy = res.clone();
-          caches.open(VERSION).then((cache) => cache.put(SHELL, copy));
+          caches.open(VERSION).then((cache) => cache.put(key, copy));
           return res;
         })
-        .catch(() => caches.match(SHELL).then((hit) => hit ?? Response.error())),
+        .catch(() =>
+          caches
+            .match(key)
+            .then((hit) => hit ?? caches.match(SHELL))
+            .then((hit) => hit ?? Response.error()),
+        ),
     );
     return;
   }

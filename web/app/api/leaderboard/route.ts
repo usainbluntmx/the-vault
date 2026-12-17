@@ -36,7 +36,6 @@ export async function GET() {
     const list = active.map((r, i) => ({
       rank: i + 1,
       tag: short(r.wallet),
-      wallet: r.wallet,
       net: r.net,
       banked: r.banked,
       spent: r.spent,

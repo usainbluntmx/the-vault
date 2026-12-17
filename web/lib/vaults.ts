@@ -101,7 +101,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     clearBps: 10_500,
     brief: [
       "Few orders fit before the clock dies.",
-      "Each order burns 10 seconds; up to 3× leverage.",
+      "Each order burns 10 seconds; up to {LEV}× leverage.",
       "Loot is your equity: moves up and down with the price while you hold.",
       "Payout = entry × loot ÷ 1,000. Clear at 1.05×; cap 1.50×.",
     ],
@@ -122,7 +122,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Trades BTC. While a position is open your loot reads ???.",
       "Close the position to reveal your equity.",
-      "Up to 5× leverage. Payout = entry × loot ÷ 1,000.",
+      "Up to {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
       "Clear at 1.05×; cap 2.00×.",
     ],
   },
@@ -142,7 +142,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Trades ETH. Every second holding a position burns 1 extra second.",
       "Close early to stop the bleed.",
-      "Up to 5× leverage. Payout = entry × loot ÷ 1,000.",
+      "Up to {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
       "Clear at 1.05×; cap 2.00×.",
     ],
   },
@@ -163,7 +163,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Everything at once: hidden loot and holding drain.",
       "Orders burn 8s; each second held burns 1 more.",
-      "Up to 10× leverage. Payout = entry × loot ÷ 1,000.",
+      "Up to {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
       "Clear at 1.10×; cap 3.00×.",
     ],
   },
@@ -207,6 +207,8 @@ const SEEDS: Omit<Vault, "entry">[] = [
 export const VAULTS: Vault[] = SEEDS.map((seed) => ({
   ...seed,
   entry: seed.entryLamports / LAMPORTS_PER_SOL,
+  // Keep leverage copy in sync with the table instead of hardcoding it.
+  brief: seed.brief?.map((line) => line.replace("{LEV}", String(seed.leverage))),
 }));
 
 /** Leverage chips for a vault whose max leverage is `max`. */

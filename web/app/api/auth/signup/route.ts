@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createSession, createUser, isEmail, recordFaucet } from "@/lib/server/users";
 import { setSessionCookie } from "@/lib/server/session";
 import { ChainError, faucetFunding } from "@/lib/server/chain";
+import { MAX_PASSWORD, clientIp, rateLimit } from "@/lib/server/guard";
 
 const FAUCET_LAMPORTS = Number(process.env.FAUCET_LAMPORTS ?? 100_000_000); // 0.1 SOL
 
@@ -10,11 +11,15 @@ export async function POST(req: Request) {
     if (!process.env.DATABASE_URL) {
       return NextResponse.json({ error: "no_db" }, { status: 503 });
     }
+    if (!rateLimit(`signup:${clientIp(req)}`, 5, 60 * 60_000)) {
+      return NextResponse.json({ error: "too_many" }, { status: 429 });
+    }
     const body = (await req.json().catch(() => null)) as { email?: unknown; password?: unknown } | null;
     const email = typeof body?.email === "string" ? body.email : "";
     const password = typeof body?.password === "string" ? body.password : "";
     if (!isEmail(email)) return NextResponse.json({ error: "bad_email" }, { status: 400 });
     if (password.length < 8) return NextResponse.json({ error: "weak_password" }, { status: 400 });
+    if (password.length > MAX_PASSWORD) return NextResponse.json({ error: "weak_password" }, { status: 400 });
 
     let created;
     try {

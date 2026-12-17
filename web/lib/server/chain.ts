@@ -7,6 +7,7 @@ import {
   delegationRecordPdaFromDelegatedAccount,
 } from "@magicblock-labs/ephemeral-rollups-sdk";
 import { decryptSecret } from "./crypto";
+import { validateExtractTx } from "./extract-guard";
 import {
   BASE_RPC,
   IDL,
@@ -206,6 +207,18 @@ export async function startRun(opts: {
   throw new ChainError("delegation_timeout");
 }
 
+function readProgram(connection: Connection): any {
+  const wallet = {
+    publicKey: PublicKey.default,
+    signTransaction: async <T>(tx: T) => tx,
+    signAllTransactions: async <T>(txs: T[]) => txs,
+  };
+  return new anchor.Program(
+    IDL,
+    new anchor.AnchorProvider(connection, wallet as never, { commitment: "confirmed" }),
+  );
+}
+
 /** Adds the player signature to an extract tx built by the client, then submits it to the ER. */
 export async function cosignExtract(
   player: Keypair,
@@ -222,6 +235,18 @@ export async function cosignExtract(
   } catch {
     throw new ChainError("bad_tx");
   }
+  const runAcc: any = await readProgram(er)
+    .account.run.fetch(run)
+    .catch(() => null);
+  if (!runAcc) throw new ChainError("bad_tx");
+  const bad = validateExtractTx(tx, {
+    programId: PROGRAM_ID,
+    player: player.publicKey,
+    nonce,
+    run,
+    session: runAcc.session as PublicKey,
+  });
+  if (bad) throw new ChainError(bad);
   tx.partialSign(player);
   const sig = await er.sendRawTransaction(tx.serialize(), { skipPreflight: true, preflightCommitment: "confirmed" });
   const blockHeight = await er.getBlockHeight("confirmed");

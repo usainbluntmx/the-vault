@@ -24,6 +24,8 @@ type Props = {
   onExtract: () => void;
   onExpire: () => void;
   onExit: () => void;
+  /** Action currently in flight, if any. */
+  pending?: "open" | "close" | "extract" | null;
 };
 
 function useNow(ms: number) {
@@ -71,9 +73,11 @@ export default function RunScreen({
   onExtract,
   onExpire,
   onExit,
+  pending = null,
 }: Props) {
   const now = useNow(100);
-  const fired = useRef(false);
+  const busy = pending !== null;
+  const [askExit, setAskExit] = useState(false);
   const options = leverageOptionsFor(run.maxLeverage);
   const [leverage, setLeverage] = useState(options[0]);
 
@@ -88,24 +92,36 @@ export default function RunScreen({
   const pct = Math.max(0, Math.min(1, left / run.totalMs));
   const equity = equityOf(run, shownPrice);
   const open = run.side !== 0;
-  const hidden = Boolean(vault.hiddenLoot);
+  // Hidden-loot vaults only hide the readout while a position is open, as the
+  // brief promises: close it to see your equity and what EXTRACT pays.
+  const hidden = Boolean(vault.hiddenLoot) && open;
   const multiplier = Math.min(equity / BANKROLL, vault.capBps / 10_000);
   const payout = vault.entry * multiplier;
   const delta = equity - run.bankroll;
 
+  const expired = left <= 0;
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+  // Retry until the run actually closes: the parent ignores the call while a
+  // transaction is in flight, and a one-shot call would leave the screen stuck.
   useEffect(() => {
-    if (left <= 0 && run.status === "open" && !fired.current) {
-      fired.current = true;
-      onExpire();
-    }
-  }, [left, run.status, onExpire]);
+    if (!expired || run.status !== "open") return;
+    onExpireRef.current();
+    const id = setInterval(() => onExpireRef.current(), 700);
+    return () => clearInterval(id);
+  }, [expired, run.status]);
 
-  const locked = left <= 0 || run.status !== "open";
+  const locked = expired || run.status !== "open";
 
   return (
     <main className="run">
       <header className="run-top">
-        <button type="button" className="back" onClick={onExit} aria-label="Leave the vault">
+        <button
+          type="button"
+          className="back"
+          onClick={() => (run.status === "open" ? setAskExit(true) : onExit())}
+          aria-label="Leave the vault"
+        >
           ←
         </button>
         <div className="run-title">
@@ -167,8 +183,13 @@ export default function RunScreen({
                 {Math.round(run.notional / run.bankroll)}× @ {run.entryPrice.toFixed(2)}
               </span>
             </div>
-            <button type="button" className="close" onClick={onClose} disabled={locked}>
-              CLOSE
+            <button
+              type="button"
+              className="close"
+              onClick={onClose}
+              disabled={locked || busy}
+            >
+              {pending === "close" ? "…" : "CLOSE"}
             </button>
           </div>
         ) : (
@@ -190,27 +211,50 @@ export default function RunScreen({
                 type="button"
                 className="side-btn long"
                 onClick={() => onOpen(1, leverage)}
-                disabled={locked}
+                disabled={locked || busy}
               >
-                LONG
+                {pending === "open" ? "…" : "LONG"}
               </button>
               <button
                 type="button"
                 className="side-btn short"
                 onClick={() => onOpen(-1, leverage)}
-                disabled={locked}
+                disabled={locked || busy}
               >
-                SHORT
+                {pending === "open" ? "…" : "SHORT"}
               </button>
             </div>
           </>
         )}
 
-        <button type="button" className="extract" onClick={onExtract} disabled={locked}>
-          <span>EXTRACT</span>
+        <button
+          type="button"
+          className="extract"
+          onClick={onExtract}
+          disabled={locked || busy}
+          aria-busy={pending === "extract" || undefined}
+        >
+          <span>{pending === "extract" ? "EXTRACTING…" : "EXTRACT"}</span>
           <span className="mono pay">{hidden ? "???" : formatSolExact(payout)}</span>
         </button>
       </section>
+
+      {askExit && (
+        <div className="leave" role="dialog" aria-modal="true" aria-label="Leave the vault">
+          <div className="leave-card">
+            <p className="leave-title">LEAVE THE VAULT?</p>
+            <p className="leave-copy mono">YOUR ENTRY STAYS WITH THE HOUSE.</p>
+            <div className="leave-actions">
+              <button type="button" className="ghost" onClick={() => setAskExit(false)}>
+                STAY
+              </button>
+              <button type="button" className="cta" onClick={onExit}>
+                LEAVE
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

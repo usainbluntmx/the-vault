@@ -39,6 +39,26 @@ export async function login(emailRaw: string, password: string): Promise<UserRow
   return user;
 }
 
+/**
+ * Atomically reserve the one-time faucet for a user. Returns false when the
+ * faucet was already claimed (or is mid-flight), so parallel requests can't
+ * both pass the check and drain the faucet twice.
+ */
+export async function claimFaucet(userId: number): Promise<boolean> {
+  const sql = db();
+  const rows = await sql<{ id: number }[]>`
+    update vault_users set faucet_sig = 'pending'
+    where id = ${userId} and faucet_sig is null
+    returning id
+  `;
+  return rows.length > 0;
+}
+
+export async function releaseFaucet(userId: number): Promise<void> {
+  const sql = db();
+  await sql`update vault_users set faucet_sig = null where id = ${userId} and faucet_sig = 'pending'`;
+}
+
 export async function recordFaucet(userId: number, sig: string, lamports: number): Promise<void> {
   const sql = db();
   await sql`update vault_users set faucet_sig = ${sig}, upfront_lamports = ${lamports} where id = ${userId}`;
