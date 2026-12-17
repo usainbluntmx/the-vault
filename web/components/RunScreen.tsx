@@ -29,6 +29,10 @@ type Props = {
   pending?: "open" | "close" | "extract" | null;
   /** Server minus device clock in ms (0 when unknown). */
   clockSkew?: number;
+  /** Practice run: no entry, no payout, a sparring bot on the same clock. */
+  practice?: boolean;
+  /** Bot equity in credits (practice only). */
+  botLoot?: number;
 };
 
 function useNow(ms: number) {
@@ -78,6 +82,8 @@ export default function RunScreen({
   onExit,
   pending = null,
   clockSkew = 0,
+  practice = false,
+  botLoot,
 }: Props) {
   const now = useNow(250) + clockSkew;
   const busy = pending !== null;
@@ -153,7 +159,7 @@ export default function RunScreen({
         </button>
         <div className="run-title">
           <span className="vm-name">{vault.name}</span>
-          <span className="vm-asset mono">{vault.asset}</span>
+          <span className="vm-asset mono">{practice ? "PRACTICE" : vault.asset}</span>
         </div>
         <div className="run-clock mono" data-danger={pct < 0.25 || undefined}>
           {Math.ceil(left / 1000)}s
@@ -192,6 +198,9 @@ export default function RunScreen({
             {shownPrice.toFixed(2)}
           </span>
           <span className="burn mono">−{vault.cost}s / order</span>
+          {practice && typeof botLoot === "number" && (
+            <span className="bot mono">BOT · {formatLoot(botLoot)}</span>
+          )}
         </div>
       </section>
 
@@ -262,7 +271,9 @@ export default function RunScreen({
           aria-busy={pending === "extract" || undefined}
         >
           <span>{pending === "extract" ? "EXTRACTING…" : "EXTRACT"}</span>
-          <span className="mono pay">{hidden ? "???" : formatSolExact(payout)}</span>
+          <span className="mono pay">
+            {practice ? "FREE" : hidden ? "???" : formatSolExact(payout)}
+          </span>
         </button>
       </section>
 
@@ -270,7 +281,9 @@ export default function RunScreen({
         <div className="leave" role="dialog" aria-modal="true" aria-label="Leave the vault">
           <div className="leave-card">
             <p className="leave-title">LEAVE THE VAULT?</p>
-            <p className="leave-copy mono">YOUR ENTRY STAYS WITH THE HOUSE.</p>
+            <p className="leave-copy mono">
+              {practice ? "PRACTICE: NOTHING AT STAKE." : "YOUR ENTRY STAYS WITH THE HOUSE."}
+            </p>
             <div className="leave-actions">
               <button type="button" className="ghost" onClick={() => setAskExit(false)}>
                 STAY

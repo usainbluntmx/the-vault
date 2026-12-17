@@ -7,11 +7,24 @@ import DoorScreen from "./DoorScreen";
 import Guide from "./Guide";
 import LeaderboardScreen from "./LeaderboardScreen";
 import MapScreen from "./MapScreen";
+import PracticeResult from "./PracticeResult";
 import ProfileScreen from "./ProfileScreen";
 import ResultScreen from "./ResultScreen";
 import RunScreen from "./RunScreen";
 import type { PriceSample } from "./Chart";
-import { BANKROLL, type Run, type Side } from "@/lib/game";
+import { PracticeBot } from "@/lib/bot";
+import { track } from "@/lib/analytics";
+import {
+  BANKROLL,
+  closePosition,
+  createRun,
+  equityOf,
+  extractRun,
+  lockdownRun,
+  openPosition,
+  type Run,
+  type Side,
+} from "@/lib/game";
 import type { Progress } from "@/lib/progress";
 import { VAULTS, type CustomConfig, type Vault } from "@/lib/vaults";
 import { ApiError, claimFaucet, getMe, serverNow, type Me } from "@/lib/api";
@@ -26,6 +39,8 @@ type Screen =
   | { kind: "board" }
   | { kind: "door"; vault: Vault }
   | { kind: "run"; vault: Vault; ctx: RunView }
+  | { kind: "practice"; vault: Vault }
+  | { kind: "practiceResult"; vault: Vault; mine: Run; bot: Run }
   | {
       kind: "result";
       vault: Vault;
@@ -153,6 +168,13 @@ export default function Game() {
   const [skew, setSkew] = useState(0);
   const lastCustom = useRef<CustomConfig | undefined>(undefined);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Practice mode (off-chain, vs bot): the live run lives in a ref so the
+  // 250 ms tick and the button handlers always act on the latest state.
+  const [pRun, setPRun] = useState<Run | null>(null);
+  const [pBot, setPBot] = useState<Run | null>(null);
+  const pRunRef = useRef<Run | null>(null);
+  const pBotRef = useRef<PracticeBot | null>(null);
+  const priceRef = useRef(0);
 
   const flash = useCallback((msg: string) => {
     setNotice(msg);
@@ -189,7 +211,10 @@ export default function Game() {
   useEffect(() => {
     if (!me?.signedIn) return;
     try {
-      if (!localStorage.getItem("vault_guide_v1")) setGuide(true);
+      if (!localStorage.getItem("vault_guide_v1")) {
+        setGuide(true);
+        track("guide_open");
+      }
     } catch {
       /* private mode: skip the guide flag */
     }
@@ -213,13 +238,15 @@ export default function Game() {
     screen.kind === "map" || screen.kind === "profile" || screen.kind === "board"
       ? "SOL"
       : screen.vault.asset;
+  const inRun = screen.kind === "run" || screen.kind === "practice";
   const { price, samples } = useLivePrice(
     asset,
-    screen.kind === "run",
+    inRun,
     epoch,
-    screen.kind === "run",
+    inRun,
     screen.kind === "run" ? screen.ctx.erUrl : undefined,
   );
+  priceRef.current = price || (screen.kind === "run" ? screen.ctx.entryPrice : 0);
 
   // Web Audio needs a user gesture on mobile; the first tap anywhere unlocks it.
   useEffect(() => {
@@ -248,6 +275,7 @@ export default function Game() {
       sfx("open");
       buzz(12);
       setScreen({ kind: "run", vault, ctx });
+      track("run_start", { vault: vault.id });
     } catch (e) {
       fail(e);
     } finally {
@@ -276,6 +304,7 @@ export default function Game() {
   async function finish(call: () => Promise<SettleResult>, vault: Vault, ctx: RunView) {
     const s = await call();
     const extracted = s.status === "extracted";
+    track(extracted ? "run_extract" : "run_lock", { vault: vault.id });
     if (extracted) {
       sfx("extract");
       buzz([15, 40, 25]);
@@ -362,6 +391,100 @@ export default function Game() {
       setPending(null);
     }
   }
+
+  /* ------------------------------ practice ------------------------------ */
+
+  function startPractice(vault: Vault) {
+    const now = Date.now();
+    const mine = createRun(vault, now);
+    const bot = new PracticeBot(vault, createRun(vault, now), now, (now ^ (vault.id * 7919)) >>> 0);
+    pRunRef.current = mine;
+    pBotRef.current = bot;
+    setPRun(mine);
+    setPBot(bot.run);
+    setEpoch((x) => x + 1);
+    setScreen({ kind: "practice", vault });
+    track("practice_start", { vault: vault.id });
+  }
+
+  function setPracticeRun(next: Run) {
+    pRunRef.current = next;
+    setPRun(next);
+  }
+
+  function practiceOpen(side: Side, leverage: number) {
+    const run = pRunRef.current;
+    const p = priceRef.current;
+    if (!run || run.status !== "open" || !p) return;
+    const next = openPosition(run, side, leverage, p, Date.now());
+    if (next !== run) {
+      sfx("open");
+      buzz(12);
+      setPracticeRun(next);
+    }
+  }
+
+  function practiceClose() {
+    const run = pRunRef.current;
+    const p = priceRef.current;
+    if (!run || run.status !== "open" || !p) return;
+    const next = closePosition(run, p, Date.now());
+    if (next !== run) {
+      sfx("close");
+      buzz(8);
+      setPracticeRun(next);
+    }
+  }
+
+  function practiceExtract() {
+    const run = pRunRef.current;
+    const p = priceRef.current;
+    if (!run || run.status !== "open" || !p) return;
+    const next = extractRun(run, p, Date.now());
+    sfx(next.status === "extracted" ? "extract" : "lockdown");
+    buzz(next.status === "extracted" ? [15, 40, 25] : [70, 50, 70]);
+    setPracticeRun(next);
+  }
+
+  function practiceExpire() {
+    const run = pRunRef.current;
+    if (!run || run.status !== "open") return;
+    if (run.deadline <= Date.now()) setPracticeRun(lockdownRun(run, "time"));
+  }
+
+  // Advance the practice bot and lock the player's run when the clock runs out.
+  useEffect(() => {
+    if (screen.kind !== "practice") return;
+    const id = setInterval(() => {
+      const run = pRunRef.current;
+      if (!run || run.status !== "open") return;
+      const now = Date.now();
+      const p = priceRef.current;
+      const bot = pBotRef.current;
+      if (bot && p > 0) {
+        const nextBot = bot.onPrice(p, now);
+        if (nextBot !== pBot) setPBot(nextBot);
+      }
+      if (run.deadline <= now) setPracticeRun(lockdownRun(run, "time"));
+    }, 250);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen.kind]);
+
+  // Move to the practice result once the player's run closes.
+  useEffect(() => {
+    if (screen.kind !== "practice") return;
+    if (!pRun || pRun.status === "open") return;
+    const bot = pBotRef.current;
+    if (!bot) return;
+    bot.finish(priceRef.current, Date.now());
+    const botRun = bot.run;
+    setPBot(botRun);
+    const win = pRun.equityAtEnd > (botRun.equityAtEnd || 0);
+    track("practice_finish", { vault: screen.vault.id, win });
+    setScreen({ kind: "practiceResult", vault: screen.vault, mine: pRun, bot: botRun });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pRun, screen]);
 
   async function retryFaucet() {
     if (busy) return;
@@ -471,6 +594,7 @@ export default function Game() {
         onBack={() => setScreen({ kind: "map" })}
         onRanks={() => setScreen({ kind: "board" })}
         onGuide={() => setGuide(true)}
+        onEmailChanged={refresh}
       />
     );
   } else if (screen.kind === "board") {
@@ -489,6 +613,7 @@ export default function Game() {
         address={me.address}
         lamports={me.balance}
         onEnter={(custom) => enter(screen.vault, custom)}
+        onPractice={() => startPractice(screen.vault)}
         onBack={() => setScreen({ kind: "map" })}
         busy={pending === "enter"}
       />
@@ -512,6 +637,38 @@ export default function Game() {
         }}
         pending={pending === "enter" ? null : pending}
         clockSkew={skew}
+      />
+    );
+  } else if (screen.kind === "practice") {
+    const run = pRun;
+    if (run) {
+      view = (
+        <RunScreen
+          key={`practice-${screen.vault.id}-${run.deadline}`}
+          vault={screen.vault}
+          run={run}
+          price={price}
+          samples={samples}
+          onOpen={practiceOpen}
+          onClose={practiceClose}
+          onExtract={practiceExtract}
+          onExpire={practiceExpire}
+          onExit={() => setScreen({ kind: "door", vault: screen.vault })}
+          pending={null}
+          clockSkew={0}
+          practice
+          botLoot={pBot ? equityOf(pBot, price) : undefined}
+        />
+      );
+    }
+  } else if (screen.kind === "practiceResult") {
+    view = (
+      <PracticeResult
+        vault={screen.vault}
+        mine={screen.mine}
+        bot={screen.bot}
+        onRetry={() => startPractice(screen.vault)}
+        onMap={() => setScreen({ kind: "map" })}
       />
     );
   } else {

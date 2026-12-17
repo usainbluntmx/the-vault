@@ -81,6 +81,16 @@ export function ensureSchema(): Promise<void> {
         )
       `;
       await sql`create index if not exists vault_results_daily on vault_results(vault_id, created_at desc)`;
+      await sql`
+        create table if not exists vault_events (
+          id bigserial primary key,
+          user_id bigint references vault_users(id) on delete set null,
+          name text not null,
+          props jsonb,
+          created_at timestamptz not null default now()
+        )
+      `;
+      await sql`create index if not exists vault_events_name_time on vault_events(name, created_at desc)`;
     })().catch((e) => {
       _schema = null;
       throw e;

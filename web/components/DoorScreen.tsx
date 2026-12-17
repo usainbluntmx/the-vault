@@ -19,6 +19,8 @@ type Props = {
   address?: string;
   lamports?: number;
   onEnter: (custom?: CustomConfig) => void;
+  /** Free off-chain practice run against the bot (no SOL, no payout). */
+  onPractice?: () => void;
   onBack: () => void;
   /** start_run + delegate are in flight. */
   busy?: boolean;
@@ -30,6 +32,7 @@ export default function DoorScreen({
   address,
   lamports,
   onEnter,
+  onPractice,
   onBack,
   busy = false,
 }: Props) {
@@ -170,6 +173,12 @@ export default function DoorScreen({
         >
           {busy ? "OPENING THE VAULT…" : "ENTER"}
         </button>
+
+        {onPractice && (
+          <button type="button" className="ghost practice-btn" onClick={onPractice} disabled={busy}>
+            PRACTICE · FREE
+          </button>
+        )}
 
         <p className="fine">
           {best > 0 ? `BEST ${bestMultiplier(best).toFixed(2)}×` : "DEVNET · TEST FUNDS"}

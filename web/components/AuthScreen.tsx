@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { track } from "@/lib/analytics";
 
 type Props = { onAuthed: () => void };
 
@@ -47,6 +48,7 @@ export default function AuthScreen({ onAuthed }: Props) {
     try {
       if (mode === "recover") {
         const data = await post("recover", { email, code, password });
+        track("recover_used");
         setSavedCode(data.recoveryCode ?? null);
         setPassword("");
         setCode("");
@@ -79,6 +81,7 @@ export default function AuthScreen({ onAuthed }: Props) {
         password: `${crypto.randomUUID()}${crypto.randomUUID()}`,
       };
       await post("signup", creds);
+      track("guest_start");
       try {
         localStorage.setItem("vault_guest_v1", JSON.stringify(creds));
       } catch {

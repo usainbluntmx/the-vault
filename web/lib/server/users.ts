@@ -286,6 +286,34 @@ export async function destroySession(token: string): Promise<void> {
   await sql`delete from vault_sessions where token_hash = ${sha256Hex(token)}`;
 }
 
+/** Change the sign-in email after re-checking the password. */
+export async function changeEmail(
+  userId: number,
+  newEmailRaw: string,
+  password: string,
+): Promise<{ ok: true; email: string } | { ok: false; error: "bad_credentials" | "email_taken" }> {
+  await ensureSchema();
+  const email = newEmailRaw.trim().toLowerCase();
+  const sql = db();
+  const rows = await sql<{ id: number; email: string; password_hash: string }[]>`
+    select id, email, password_hash from vault_users where id = ${userId} limit 1
+  `;
+  const user = rows[0];
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    return { ok: false, error: "bad_credentials" };
+  }
+  try {
+    await sql`update vault_users set email = ${email} where id = ${userId}`;
+  } catch (e) {
+    const msg = (e as Error)?.message ?? "";
+    if (msg.includes("duplicate key") || msg.includes("unique")) {
+      return { ok: false, error: "email_taken" };
+    }
+    throw e;
+  }
+  return { ok: true, email };
+}
+
 export function isEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }

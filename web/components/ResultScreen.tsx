@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { shareRunCard } from "@/lib/sharecard";
+import { track } from "@/lib/analytics";
 import {
   bestMultiplier,
   formatCredits,
@@ -67,6 +68,7 @@ export default function ResultScreen({
   async function share() {
     if (shareState === "busy") return;
     setShareState("busy");
+    track("share_click");
     const res = await shareRunCard({
       vaultName: vault.name,
       vaultNum: String(vault.id + 1).padStart(2, "0"),
@@ -87,6 +89,7 @@ export default function ResultScreen({
         year: "numeric",
       }),
     });
+    track("share_done", { result: res });
     setShareState(res === "shared" || res === "saved" ? res : "error");
   }
 

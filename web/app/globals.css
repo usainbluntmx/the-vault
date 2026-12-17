@@ -2933,3 +2933,21 @@ button {
   margin: 0;
   font-size: 20px;
 }
+
+/* practice mode */
+.bot {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.practice-btn {
+  margin-top: 10px;
+}
+
+.p-ok {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--acid);
+  text-align: center;
+}

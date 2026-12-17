@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { track } from "@/lib/analytics";
 import { bestMultiplier, formatSolExact } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
 import Dock from "./Dock";
@@ -16,6 +17,8 @@ type Props = {
   onBack: () => void;
   onRanks: () => void;
   onGuide?: () => void;
+  /** Lets the parent refresh `me` after the email changes. */
+  onEmailChanged?: () => void;
 };
 
 export default function ProfileScreen({
@@ -28,6 +31,7 @@ export default function ProfileScreen({
   onBack,
   onRanks,
   onGuide,
+  onEmailChanged,
 }: Props) {
   const banked = stats?.banked ?? 0;
   const spent = stats?.spent ?? 0;
@@ -38,6 +42,46 @@ export default function ProfileScreen({
   const [recovery, setRecovery] = useState<string | null>(null);
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeErr, setCodeErr] = useState<string | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [emailPw, setEmailPw] = useState("");
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailErr, setEmailErr] = useState<string | null>(null);
+  const [emailDone, setEmailDone] = useState(false);
+
+  async function changeEmail(e: React.FormEvent) {
+    e.preventDefault();
+    if (emailBusy) return;
+    setEmailBusy(true);
+    setEmailErr(null);
+    try {
+      const res = await fetch("/api/auth/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: newEmail, password: emailPw }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { email?: string; error?: string };
+      if (!res.ok) {
+        const msg: Record<string, string> = {
+          bad_email: "WRITE A REAL EMAIL",
+          email_taken: "EMAIL ALREADY IN USE",
+          bad_credentials: "WRONG PASSWORD",
+          too_many: "TOO MANY TRIES, WAIT A BIT",
+        };
+        throw new Error(msg[data.error ?? ""] ?? "COULD NOT CHANGE EMAIL");
+      }
+      setEmailDone(true);
+      setEmailOpen(false);
+      track("email_change");
+      setNewEmail("");
+      setEmailPw("");
+      onEmailChanged?.();
+    } catch (err) {
+      setEmailErr(err instanceof Error ? err.message : "NO CONNECTION");
+    } finally {
+      setEmailBusy(false);
+    }
+  }
 
   async function issueRecovery() {
     if (codeBusy) return;
@@ -128,6 +172,63 @@ export default function ProfileScreen({
           </div>
         )}
         {codeErr && <p className="auth-error">{codeErr}</p>}
+      </section>
+
+      <section className="p-recovery">
+        {emailOpen ? (
+          <form className="auth-form" onSubmit={changeEmail}>
+            <label className="auth-field">
+              <span>NEW EMAIL</span>
+              <input
+                type="email"
+                autoComplete="email"
+                inputMode="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                disabled={emailBusy}
+              />
+            </label>
+            <label className="auth-field">
+              <span>CURRENT PASSWORD</span>
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={emailPw}
+                onChange={(e) => setEmailPw(e.target.value)}
+                disabled={emailBusy}
+              />
+            </label>
+            <button type="submit" className="cta" disabled={emailBusy}>
+              {emailBusy ? "SAVING…" : "SAVE EMAIL"}
+            </button>
+            <button
+              type="button"
+              className="auth-toggle"
+              onClick={() => {
+                setEmailOpen(false);
+                setEmailErr(null);
+              }}
+            >
+              CANCEL
+            </button>
+            {emailErr && <p className="auth-error">{emailErr}</p>}
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              setEmailOpen(true);
+              setEmailDone(false);
+              setEmailErr(null);
+            }}
+          >
+            CHANGE EMAIL
+          </button>
+        )}
+        {emailDone && !emailOpen && <p className="p-ok mono">EMAIL UPDATED</p>}
       </section>
 
       <button
