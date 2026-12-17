@@ -1,40 +1,51 @@
 # THE VAULT — plan de implementación
 
 **Programa:** `the_vault` · `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — **desplegado en devnet** (15 dic 21:47 CET; upgrade con `commit_run` a las 23:11 CET)
+**Web:** https://the-vault.zerotwolabs.xyz (Dokploy, `docker-compose.yml`, `docs/DEPLOY.md`)
 **Workspace:** `~/work/the-vault` — git inicializado el 15 dic
-
-> **Estado real al 15 dic, 23:40 CET (manda sobre las fechas de abajo):** motor, deploy, `init_vault`×5, house 0.5 SOL y E2E `start_run → delegate_run → open → close → extract → commit_run → settle` verificados en devnet (payout == fórmula ±0 lamparks; `lockdown` paga 0). `extract`/`lockdown` ya no commitean: el ER rechaza escritura de estado + CPI al magic program en la misma instrucción (`ExternalAccountDataModified`), así que se añadió `commit_run`. Web con UI móvil, PWA instalable, cuentas custodiales email+contraseña con faucet 0.1 SOL, API `/api/run/*` y cliente con session key (sin popups). Pendiente: prueba HTTP/DB post-deploy, simulador de tuning, bots, video y submit. Deploy: Dokploy (`docker-compose.yml`, `docs/DEPLOY.md`), secretos en `~/.config/solana/the-vault-env.txt` (0600).
+**Última actualización de este plan:** 17 dic 2026
 
 **Objetivo en una frase:** un juego solo, de runs de 90 segundos, donde cada trade te cuesta reloj y tienes que extraer antes de que la bóveda se cierre; cinco bóvedas en un mapa, una por verbo, la última como boss.
 
 ---
 
-## 0. Alcance cerrado
+## 0. Estado actual (17 dic 2026)
 
-| # | Feature | Por qué queda | Estado |
-|---|---|---|---|
-| A | Motor de run (reloj, posición, PnL, extract, lockdown) | Es el juego | en curso |
-| B | 5 bóvedas data-driven (`VaultConfig`) | Contenido sin código nuevo | params definidos |
-| C | Mapa de campaña (5 nodos + 2 bloqueados) | Progresión y demo | pendiente |
-| D | Modo solo vs. bots de práctica | El juez juega sin segunda wallet | pendiente |
-| E | Payout de house + progreso on-chain | Propiedad real y perfil | en curso |
-| F | Perfil: bóvedas limpias, mejor loot | Retención y leaderboard | pendiente |
+Verificado en devnet y en producción:
 
-**Fuera de alcance, sin discusión:** multiplayer, lobbies, PvP, torneos, marketplace, token propio, mainnet, app móvil, SDK, VRF en la v1, cuenta de creador, analytics.
+- **Motor y contrato:** reloj, posición LONG/SHORT con apalancamiento, PnL, equity floor, `extract`/`lockdown`, delegación ER, `commit_run`, `settle` con payout == fórmula (±0 lamparks) y `lockdown` pagando 0. `cargo test` verde (9 tests).
+- **Instrucciones:** `init_vault`, `update_vault`, `start_run`, `start_run_custom` (The Forge), `delegate_run`, `open_position`, `close_position`, `extract`, `commit_run`, `lockdown`, `settle`.
+- **Bóvedas:** 5 de campaña + **The Forge** (custom: eliges leverage, entrada y reloj; se desbloquea limpiando The Auditor) + **The Bell** (teaser bloqueado de temporada 2).
+- **Web:** landing, MAP (5 nodos + Forge + candado), DOOR, RUN (gráfica, reloj, loot, LONG/SHORT, leverage, EXTRACT), RESULT (loot, loot multiplier con 3.er decimal cuando aplica, payout, proof on-chain), **Perfil**, **Ranks** (leaderboard global por net SOL), **How to play**, **dock** flotante estilo iOS, **Daily Vault** con tablero del día, tarjeta de resultado compartible (PNG), SFX sintetizados + haptics con mute, PWA instalable (iOS/Android), UI móvil verificada 320→844 px.
+- **Cuentas:** custodiales con email+contraseña, faucet de 0.1 SOL por cuenta, sesión persistente, wallet chip; cuentas legacy descifrables (fallback sha256).
+- **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marca `ok:false` si la house baja de 1 SOL y la UI avisa), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres con `vault_results`; sweep de runs abandonadas; hardening de extracción (`extract-guard`) y de faucet (límite por IP + tope horas).
+- **Pruebas:** 18 tests JS (`npm test`, paridad motor local ↔ Rust), `tsc --noEmit` y `pnpm build` en verde, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
 
-**Regla de oro:** cada bóveda nueva es una fila de `VaultConfig`, no una instrucción nueva. Si pide código, se corta.
+Pendiente / no hecho (detalle en §12):
+
+- Simulador de tuning (probabilidad de clear por bóveda medida, no estimada).
+- Bots de práctica (modo solo puro).
+- Recuperación de contraseña / cambio de correo.
+- Wallet connect (Phantom/Solflare) y cualquier camino no custodial.
+- Video demo de 40–60 s.
+- Monitoreo externo (uptime/errores/analytics).
 
 ---
 
-## 1. Estado de partida verificado
+## 1. Alcance cerrado
 
-- Toolchain: `solana-cli 3.1.9`, `anchor-cli 1.0.2`, `rustc 1.89.0`, `node 24.21.0`, `pnpm 12.15.0`.
-- `cargo test` en verde: **9 tests** (normalización de precio, PnL simétrico, equity floor, burn del reloj, clamp de pérdida).
-- Motor de referencia ya probado en `~/work/the-pit/programs/the-pit` (mismo SDK, misma versión de Anchor, mismo patrón ER + precio + commit).
-- Precio: feeds Pyth Lazer de devnet — SOL id 6, BTC id 1, ETH id 2. Solo publican **dentro del ER**; la lectura en base da cero/viejo.
-- Programa NO desplegado todavía: faltan **0.575 SOL** para el rent del deploy (programa + buffer).
-- **Cliente jugable en modo mock** (sin cadena): mapa, puerta, corrida con reloj/PnL/extract/lockdown y resultado. Motor local en `web/lib/game.ts` espeja la matemática del programa; el precio es un random walk sembrado en `web/lib/price.ts`. `pnpm build` y `tsc --noEmit` en verde.
-- El modo mock es el banco de pruebas de UX: cuando se conecte la cadena, se cambia la fuente de precio y los handlers por instrucciones, sin tocar las pantallas.
+| # | Feature | Por qué queda | Estado |
+|---|---|---|---|
+| A | Motor de run (reloj, posición, PnL, extract, lockdown) | Es el juego | **hecho** |
+| B | 5 bóvedas data-driven (`VaultConfig`) + Forge custom | Contenido sin código nuevo | **hecho** |
+| C | Mapa de campaña (5 nodos + Forge + teaser) | Progresión y demo | **hecho** |
+| D | Modo solo vs. bots de práctica | El jugador puede probar sin segunda wallet | **no hecho** (hoy solo) |
+| E | Payout de house + progreso on-chain | Propiedad real y perfil | **hecho** |
+| F | Perfil: bóvedas limpias, mejor loot, leaderboard | Retención | **hecho** |
+
+**Fuera de alcance, sin discusión:** multiplayer, lobbies, PvP, torneos, marketplace, token propio, mainnet, app móvil nativa, SDK, VRF en la v1, cuenta de creador, analytics.
+
+**Regla de oro:** cada bóveda nueva es una fila de `VaultConfig`, no una instrucción nueva. Si pide código, se corta.
 
 ---
 
@@ -42,12 +53,14 @@
 
 | Cuenta | Seeds | Capa | Dueño | Notas |
 |---|---|---|---|---|
-| `VaultConfig` | `["vault", id]` | base | programa | params de la bóveda, inmutables |
+| `VaultConfig` | `["vault", id]` | base | programa | params de la bóveda |
 | `Run` | `["run", player, nonce_le]` | base → ER | Delegation Program (base) / programa (ER) | una corrida, efímera |
 | `PlayerProgress` | `["progress", player]` | base | programa | bitmask de bóvedas limpias + mejor equity |
 | `House` | `["house"]` | base | system | entradas y pagos |
 
 **Invariante de debug:** `Run` bien delegada se ve owned por el Delegation Program en base, owned por el programa en el `fqdn` del router, y clonada con `delegated=true`.
+
+Off-chain (Postgres): `users` (wallet custodial cifrada, password hash), `sessions`, `vault_results` (equity, paid, entry_fee, cleared) para perfil, leaderboard y tablero diario. El **Daily Vault** es solo presentación/ranking: rota un vault de campaña por día UTC; no cambia reglas on-chain.
 
 ---
 
@@ -56,15 +69,20 @@
 | Ix | Capa | Firma | Qué hace |
 |---|---|---|---|
 | `init_vault(id, params)` | base | authority | crea una bóveda |
+| `update_vault(params)` | base | authority | ajusta params de una bóveda |
 | `start_run(vault_id, nonce)` | base | player | paga entrada, fondea sesión, crea `Run` |
+| `start_run_custom(lev, dur, entry, nonce)` | base | player | igual, para The Forge (rangos acotados) |
 | `delegate_run(nonce)` | base | player | delega `Run` al ER |
 | `open_position(nonce, side, leverage)` | ER | session | abre long/short y quema reloj |
 | `close_position(nonce)` | ER | session | realiza PnL y quema reloj (más si `HOLD_DRAIN`) |
-| `extract(nonce)` | ER | player + session | cierra posición, marca `Extracted`, commit+undelegate |
+| `extract(nonce)` | ER | player + session | cierra posición, marca `Extracted` |
+| `commit_run(nonce)` | ER | player | commit + undelegate (el ER rechaza estado+CPI en la misma ix) |
 | `lockdown(nonce)` | ER | session | reloj en 0 o equity 0: `Locked`, commit+undelegate |
-| `settle(nonce)` | base | player | paga desde house, escribe progreso, cierra `Run` |
+| `settle(nonce)` | base | player (permissionless) | paga desde house, escribe progreso, cierra `Run` |
 
 **Enrutamiento:** `delegate` → base; operaciones sobre `Run` → ER; `commit`/`undelegate` → ER; `settle` → base. El endpoint del ER **no se adivina**: es el `fqdn` de `getDelegationStatus`.
+
+**Primer clear:** `CLEAR_BONUS_MULT = 2` — el primer clear de cada bóveda paga entrada × 2 (además del payout), en lamports.
 
 ---
 
@@ -77,35 +95,39 @@
 - La UI muestra el reloj como una barra; cada orden le arranca un segmento visible.
 - La codicia es el reloj: no hay timer pasivo que puedas ignorar, cada decisión lo acerca.
 
-**Payout:** `entry_fee × equity / bankroll`, con tope `payout_cap_bps`. Si `Locked`, 0. `cleared` si `equity × 10000 >= bankroll × clear_bps`.
+**Payout:** `entry_fee × equity / bankroll`, con tope `payout_cap_bps`. Si `Locked`, 0. `cleared` si `equity × 10000 >= bankroll × clear_bps`. `bankroll = 1,000` créditos (loot 1,000 = 1.00× de la entrada).
 
 ---
 
-## 5. Las cinco bóvedas
+## 5. Las bóvedas
 
 | id | Nombre | Activo | Duración | Costo/orden | Lev. máx | Modificador | Entrada | Tope | Clear |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | **The Till** | SOL | 60 s | 5 s | 1× | — | 0.01 SOL | 1.10× | 1.00× |
-| 1 | **The Fuse** | SOL | 45 s | 10 s | 3× | — | 0.01 SOL | 1.50× | 1.05× |
-| 2 | **The Fog** | BTC | 75 s | 6 s | 5× | `HIDDEN_LOOT` | 0.01 SOL | 2.00× | 1.05× |
-| 3 | **The Leak** | ETH | 60 s | 5 s | 5× | `HOLD_DRAIN` | 0.02 SOL | 2.00× | 1.05× |
-| 4 | **The Auditor** | SOL | 45 s | 8 s | 10× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.02 SOL | 3.00× | 1.10× |
+| 0 | **The Till** | SOL | 90 s | 5 s | 2× | — | 0.01 SOL | 1.10× | 1.00× |
+| 1 | **The Fuse** | SOL | 70 s | 10 s | 5× | — | 0.01 SOL | 1.50× | 1.05× |
+| 2 | **The Fog** | BTC | 100 s | 6 s | 8× | `HIDDEN_LOOT` | 0.01 SOL | 2.00× | 1.05× |
+| 3 | **The Leak** | ETH | 90 s | 5 s | 8× | `HOLD_DRAIN` | 0.02 SOL | 2.00× | 1.05× |
+| 4 | **The Auditor** | SOL | 80 s | 8 s | 20× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.02 SOL | 3.00× | 1.10× |
+| 5 | **The Forge** | SOL | 30–180 s (eliges) | 5 s | 20× | `CUSTOM` (lev. 1/2/5/10/20, entrada 0.01/0.02/0.05) | eliges | 2.00× | 1.00× |
+| 6 | **The Bell** | — | — | — | — | teaser | — | — | — |
 
-Cada una enseña un verbo: operar gasta reloj → pocas decisiones → estimar sin ver → salir → todo junto.
-Mundo 2 (solo arte, bloqueado): **The Dark Pool**, **The Bell**.
+Cada una enseña un verbo: operar gasta reloj → pocas decisiones → estimar sin ver → salir → todo junto → tú decides.
+Segunda temporada (solo arte, bloqueado): **The Bell**.
 
 ---
 
 ## 6. UI (contrato, no sugerencia)
 
-Cuatro pantallas, una acción primaria cada una:
+Cuatro pantallas de juego, una acción primaria cada una:
 
-1. **MAP** — camino con 5 nodos + 2 candados, avatar, calaveras de dificultad, mejor loot. Tocar un nodo. Cero párrafos.
+1. **MAP** — camino con 5 nodos + Forge + candado, avatar, calaveras de dificultad, mejor loot; Daily Vault y acceso a Ranks. Tocar un nodo. Cero párrafos.
 2. **DOOR** — nombre, **una** regla en 3–5 palabras, entrada, un botón `ENTER`.
-3. **RUN** — gráfica de precio, barra de reloj, loot, `LONG` / `SHORT`, selector de 3 niveles de leverage, `EXTRACT`. Nada más. Sin tabs, sin modales, sin settings.
-4. **RESULT** — loot, multiplicador, `RETRY` / `MAP`. Una frase como máximo.
+3. **RUN** — gráfica de precio, barra de reloj, loot, `LONG` / `SHORT`, selector de leverage, `EXTRACT`. Nada más.
+4. **RESULT** — loot multiplier (2 decimales + tercero si aplica), payout, ledger ENTRY/PAYOUT/NET, proof on-chain, `RETRY` / `MAP` / compartir tarjeta.
 
-Reglas duras de copy: ningún label de más de 4 palabras; ninguna explicación de más de una línea; la regla de la bóveda se muestra como chip, no como texto. Si una pantalla necesita leerse dos veces, está mal.
+Además: landing, auth, Perfil, Ranks, How to play, dock flotante.
+
+Reglas duras de copy: ningún label de más de 4 palabras; ninguna explicación de más de una línea; la regla de la bóveda se muestra como chip, no como texto.
 
 Dirección de arte: abismo/vault, negro azulado, un acento ácido, rojo solo para alarma. Números en mono, grandes. El reloj y el loot son los protagonistas.
 
@@ -113,22 +135,15 @@ Detalle completo en `docs/UI.md`.
 
 ---
 
-## 7. Orden de implementación y calendario
+## 7. Hitos
 
-| Fecha | Bloque | Entregable |
-|---|---|---|
-| 9–10 dic | Motor: estado, reloj, PnL, extract/lockdown | `cargo test` verde |
-| 11 dic | Deploy devnet + `init_vault` x5 + house funding | programa vivo |
-| 12 dic | Cliente: conexión, `start_run`, delegate, trade, extract, settle | flujo completo en consola |
-| 13 dic | UI RUN + DOOR | una bóveda jugable en browser |
-| 14 dic | MAP + RESULT + arte + sonido | campaña completa local |
-| **15 dic** | `git init`, primer commit | repo del proyecto |
-| 16–18 dic | Fog, Leak, Auditor + tuning con simulador | 5 bóvedas |
-| 19–20 dic | Bots de práctica, perfil, leaderboard simple, pulido | producto |
-| 21 dic | Congelar features, grabar video, README | paquete |
-| 22 dic | Congelar alcance y documentación | v1.0 |
+| Fecha | Hito |
+|---|---|
+| 9–14 dic | Prototipo local del motor (estado, reloj, PnL, delegación ER) |
+| 15 dic | Repo, deploy en devnet, `init_vault` ×7, house, E2E ±0, `commit_run` |
+| 15–17 dic | Web completa (mapa, 5 bóvedas, Forge, perfil, ranks, daily, PWA, SFX, tarjeta), cuentas custodiales + faucet, deploy Dokploy, hardening de extracción/faucet, revisión de seguridad |
 
-**Hasta el 14 dic es prototipo local, sin git.** El 15 se crea el repo del proyecto y se porta el motor ya probado.
+**Próximo hito:** devnet cerrada y demo (ver §9 y §12).
 
 ---
 
@@ -139,7 +154,7 @@ Detalle completo en `docs/UI.md`.
 3. Bots con personalidad → un bot simple.
 4. Sonido → mute.
 5. Boss con margin call → boss solo con Fog + Leak.
-6. The Leak → 4 bóvedas.
+6. The Forge → 5 bóvedas.
 
 **Nunca se corta:** reloj, extract, lockdown, payout, mapa, las 3 primeras bóvedas.
 
@@ -150,11 +165,13 @@ Detalle completo en `docs/UI.md`.
 - [x] `cargo test` en verde.
 - [x] `anchor build` produce `.so` + IDL sin errores.
 - [x] Programa desplegado en devnet; `getAccountInfo` devuelve `executable=true`.
-- [x] Localnet/devnet: `start_run → delegate → open → close → extract → settle` produce un payout igual a la fórmula (±1 lamport). (script `web/scripts/e2e-devnet.mts`, ±0)
+- [x] Localnet/devnet: `start_run → delegate → open → close → extract → commit_run → settle` produce un payout igual a la fórmula (±1 lamport). (`web/scripts/e2e-devnet.mts`, ±0)
 - [x] `lockdown` con reloj en 0 paga 0 y cierra la run. (`e2e-devnet.mts --lockdown` + `rescue-run.mts`)
-- [ ] Una run completa en browser en < 90 s, con una sola wallet y sin popup por trade. (cliente cableado; falta la prueba HTTP/DB tras el deploy)
+- [x] Una run completa en browser en < 90 s, con una sola wallet y sin popup por trade (validado en producción: alta, faucet, run, extract, settle, perfil/ranks).
 - [x] La pantalla RUN no tiene más de 8 palabras de copy fuera de números.
-- [x] El mapa muestra 5 nodos jugables + 2 bloqueados.
+- [x] El mapa muestra 5 nodos jugables + Forge + 1 bloqueado.
+- [x] `pnpm build`, `tsc --noEmit` y `npm test` en verde (18 tests).
+- [ ] Probabilidad de clear por bóveda medida con simulador (objetivo: boss ≥ 5% de clears, Till ≥ 60%).
 - [ ] Video de 40–60 s con una run ganada y una perdida.
 
 ---
@@ -165,9 +182,10 @@ Detalle completo en `docs/UI.md`.
 |---|---|---|
 | El feed no publica en el ER | `StalePrice` / precio 0 | probar `read_price` contra `devnet-tee` antes de la UI |
 | El commit no vuelve a base | `settle` falla por owner | esperar `getDelegationStatus` con timeout y reintento |
-| La economía del reloj no se siente | runs de 10 s o infinitas | simulador de 10k runs por bóveda antes de la UI |
+| La economía del reloj no se siente | runs de 10 s o infinitas / clears triviales | **simulador de 10k runs por bóveda** (pendiente, §12 P0) |
 | El boss es imposible | < 5% de clears | bajar `trade_cost` o subir `duration` solo en el boss |
-| House sin lamports | `HouseUnderfunded` | fondear 10 SOL devnet y alertar en la UI |
+| House sin lamports | `HouseUnderfunded` | mantener ≥ 2 SOL en devnet; `/api/health` marca `ok:false` < 1 SOL y la UI avisa |
+| Cuenta perdida por contraseña | usuario sin recuperación | pendiente §12 P1 (hoy: soporte manual vía DB) |
 
 ---
 
@@ -178,3 +196,22 @@ antes de abrir el repo para validar el stack; el código se portó desde ese
 prototipo. Desde el primer commit: deploy en devnet, `commit_run`, E2E
 verificado, mapa, cinco bóvedas, UI móvil, PWA, cuentas custodiales con faucet
 y el pipeline de deploy en Dokploy.
+
+---
+
+## 12. Pendientes (backlog priorizado)
+
+### P0 — para cerrar devnet / demo
+1. **Simulador de tuning:** 10k runs por bóveda con el motor real (`lib/game.ts` o Rust) y precio simulado; reportar % clears, mediana de loot, % liquidaciones. Ajustar params con datos, no a ojo (re-init/update_vault).
+2. **Verificación de la house:** ≥ 2 SOL en devnet y confirmar que un clear máximo (3× entrada en Auditor) paga sin `HouseUnderfunded`.
+3. **Prueba en device real (iOS + Android):** PWA instalada, share card nativa, safe areas, teclado en auth.
+4. **Video demo 40–60 s** (una run ganada y una perdida).
+
+### P1 — producto (post-demo, devnet)
+5. **Recuperación de contraseña** y cambio de correo.
+6. **Wallet connect no custodial** (Phantom/Solflare) para quien ya tiene wallet; mantiene custodial como opción rápida.
+7. **Bots de práctica** (modo solo con un bot simple; ítem D del alcance).
+8. **Analytics mínimo de rondas** (embudo: signup → run → extract) y error tracking.
+
+### P2 — antes de mainnet (fuera de alcance hoy)
+9. Auditoría del programa, autoridad de upgrade en multisig, revisión legal de dinero real, liquidez/economía de la house con SOL real, verificación de correo/captcha en faucet (si existiera), backups gestionados de Postgres y monitoreo/uptime externo.
