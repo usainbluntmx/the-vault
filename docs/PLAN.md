@@ -203,7 +203,7 @@ y el pipeline de deploy en Dokploy.
 
 ### P0 — para cerrar devnet / demo
 1. ~~**Simulador de tuning**~~ — hecho (`lib/sim.ts`, `scripts/tune.mts`, `docs/TUNING.md`); retune aplicado: leverage 50× Till / 200× Fuse-Fog-Leak-Auditor-Forge, `MAX_LEVERAGE` 250.
-2. **Verificación de la house:** ≥ 2 SOL en devnet y confirmar que un clear máximo (3× entrada en Auditor) paga sin `HouseUnderfunded`.
+2. ~~**Verificación de la house**~~ — hecha: 4.09 SOL en devnet y el peor caso reservado por `start_run` (cap 3× + bonus 2× de 0.02 SOL = 0.10 SOL) sobra; `e2e-devnet.mts` pagó sin `HouseUnderfunded`.
 3. **Prueba en device real (iOS + Android):** PWA instalada, share card nativa, safe areas, teclado en auth.
 4. **Video demo 40–60 s** (una run ganada y una perdida).
 
