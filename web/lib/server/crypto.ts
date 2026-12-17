@@ -3,23 +3,33 @@ import {
   createDecipheriv,
   createHash,
   randomBytes,
-  scryptSync,
+  scrypt as scryptCb,
   timingSafeEqual,
 } from "node:crypto";
+import { promisify } from "node:util";
+
+const scrypt = promisify(scryptCb) as (
+  password: string | Buffer,
+  salt: string | Buffer,
+  keylen: number,
+  options: { N: number; r: number; p: number },
+) => Promise<Buffer>;
 
 const SCRYPT = { N: 16384, r: 8, p: 1 };
 const KEY_LEN = 32;
 
-export function hashPassword(password: string): string {
+// Async scrypt: hashing on the libuv pool instead of blocking the event loop
+// (a burst of logins must not freeze in-flight runs).
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const dk = scryptSync(password, salt, KEY_LEN, SCRYPT);
+  const dk = await scrypt(password, salt, KEY_LEN, SCRYPT);
   return `s1$${salt.toString("hex")}$${dk.toString("hex")}`;
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [scheme, saltHex, hashHex] = stored.split("$");
   if (scheme !== "s1" || !saltHex || !hashHex) return false;
-  const dk = scryptSync(password, Buffer.from(saltHex, "hex"), KEY_LEN, SCRYPT);
+  const dk = await scrypt(password, Buffer.from(saltHex, "hex"), KEY_LEN, SCRYPT);
   const expected = Buffer.from(hashHex, "hex");
   return dk.length === expected.length && timingSafeEqual(dk, expected);
 }

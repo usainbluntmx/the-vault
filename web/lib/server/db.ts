@@ -55,6 +55,17 @@ export function ensureSchema(): Promise<void> {
         )
       `;
       await sql`create index if not exists vault_sessions_user on vault_sessions(user_id)`;
+      await sql`
+        create table if not exists vault_runs (
+          id bigserial primary key,
+          user_id bigint not null references vault_users(id) on delete cascade,
+          nonce text not null,
+          settled boolean not null default false,
+          created_at timestamptz not null default now(),
+          unique (user_id, nonce)
+        )
+      `;
+      await sql`create index if not exists vault_runs_pending on vault_runs(user_id) where settled = false`;
     })().catch((e) => {
       _schema = null;
       throw e;

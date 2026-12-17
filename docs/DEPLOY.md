@@ -90,8 +90,12 @@ own Postgres you additionally get scheduled backups to S3.
 - Custodial wallets: the server can sign for users; `VAULT_MASTER_KEY` compromise
   exposes every demo wallet. Devnet play money only.
 - Losing the password loses the account (no recovery flow yet).
-- Faucet has no email verification/captcha: one 0.1 SOL transfer per account, so
-  abuse is capped by the faucet balance. Keep it topped up to ~2 SOL, not more.
+- Faucet has no email verification/captcha: one 0.1 SOL transfer per account.
+  Rate limits key on `CF-Connecting-IP` (or the proxy-appended X-Forwarded-For
+  hop), and a global hourly budget (`FAUCET_MAX_PER_HOUR`, default 20 grants)
+  caps total exposure. Keep the faucet wallet ~2 SOL, not more.
+- `init_vault`/`update_vault` are restricted to the deployment authority and to
+  the known Pyth feeds (`ADMIN`/`is_allowed_feed` in `constants.rs`).
 - The extract API validates the client-built tx before co-signing
   (`lib/server/extract-guard.ts`): single instruction on our program, `extract`
   discriminator + matching nonce, payer == run's session (also fee payer),

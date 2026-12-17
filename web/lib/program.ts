@@ -268,6 +268,17 @@ export async function readPrice(
  * freeze the chart. Prices older than STALE_SECS are dropped unless every
  * source is stale (then the freshest of those is returned).
  */
+/** Price from one specific rollup (the one the player's run is delegated to). */
+export async function readPriceAt(url: string, feed: PublicKey): Promise<FeedPrice | null> {
+  try {
+    const info = await connectionFor(url).getAccountInfo(feed);
+    if (!info) return null;
+    return decodePrice(Buffer.from(info.data));
+  } catch {
+    return null;
+  }
+}
+
 export async function readPriceLive(feed: PublicKey = FEEDS.SOL.address): Promise<number | null> {
   const read = async (url: string): Promise<FeedPrice | null> => {
     try {

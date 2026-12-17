@@ -15,6 +15,10 @@ export async function POST(req: Request) {
     if (!email || !password || password.length > MAX_PASSWORD) {
       return NextResponse.json({ error: "bad_credentials" }, { status: 400 });
     }
+    // Per-account limit: a distributed brute force still hits one bucket.
+    if (!rateLimit(`login:acct:${email.trim().toLowerCase()}`, 10, 15 * 60_000)) {
+      return NextResponse.json({ error: "too_many" }, { status: 429 });
+    }
     const user = await login(email, password);
     if (!user) return NextResponse.json({ error: "bad_credentials" }, { status: 401 });
     const token = await createSession(user.id);

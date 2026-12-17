@@ -10,6 +10,7 @@ const ERROR: Record<string, string> = {
   email_taken: "EMAIL ALREADY IN USE",
   bad_credentials: "WRONG EMAIL OR PASSWORD",
   no_db: "SERVER NOT READY",
+  too_many: "TOO MANY TRIES, WAIT A BIT",
   server_error: "SERVER ERROR, TRY AGAIN",
 };
 

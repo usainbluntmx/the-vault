@@ -55,6 +55,8 @@ const ERROR_TEXT: Record<string, string> = {
   already_funded: "ALREADY FUNDED",
   network: "NO SIGNAL",
   tx_unconfirmed: "NOT CONFIRMED",
+  too_many: "SLOW DOWN",
+  bad_tx: "BAD EXTRACT REQUEST",
 };
 
 function progressFrom(me: Me): Progress {
@@ -90,7 +92,13 @@ function toRun(vault: Vault, ctx: RunView): Run {
   };
 }
 
-function useLivePrice(asset: string, fast: boolean, epoch: number, enabled: boolean) {
+function useLivePrice(
+  asset: string,
+  fast: boolean,
+  epoch: number,
+  enabled: boolean,
+  erUrl?: string,
+) {
   const [price, setPrice] = useState(0);
   const [samples, setSamples] = useState<PriceSample[]>([]);
   const lastEpoch = useRef(epoch);
@@ -109,7 +117,7 @@ function useLivePrice(asset: string, fast: boolean, epoch: number, enabled: bool
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
       const { readLivePrice } = await rc();
-      const p = await readLivePrice(asset).catch(() => null);
+      const p = await readLivePrice(asset, erUrl).catch(() => null);
       if (alive && p && p > 0 && p !== last) {
         last = p;
         setPrice(p);
@@ -123,7 +131,7 @@ function useLivePrice(asset: string, fast: boolean, epoch: number, enabled: bool
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [asset, fast, enabled]);
+  }, [asset, fast, enabled, erUrl]);
 
   return { price, samples };
 }
@@ -200,7 +208,13 @@ export default function Game() {
     screen.kind === "map" || screen.kind === "profile" || screen.kind === "board"
       ? "SOL"
       : screen.vault.asset;
-  const { price, samples } = useLivePrice(asset, screen.kind === "run", epoch, screen.kind === "run");
+  const { price, samples } = useLivePrice(
+    asset,
+    screen.kind === "run",
+    epoch,
+    screen.kind === "run",
+    screen.kind === "run" ? screen.ctx.erUrl : undefined,
+  );
 
   const fail = useCallback(
     (e: unknown) => {

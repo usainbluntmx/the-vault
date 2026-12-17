@@ -3,7 +3,7 @@
 import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import { MAGIC_CONTEXT_ID, MAGIC_PROGRAM_ID } from "@magicblock-labs/ephemeral-rollups-sdk";
 import { api, ApiError } from "./api";
-import { FEEDS, IDL, readPriceLive } from "./program";
+import { FEEDS, IDL, readPriceAt, readPriceLive } from "./program";
 import type { CustomConfig, Vault } from "./vaults";
 
 export { ApiError };
@@ -337,8 +337,14 @@ export async function liveLockdown(ctx: RunView): Promise<SettleResult> {
   return settled;
 }
 
-export async function readLivePrice(asset: string): Promise<number | null> {
+export async function readLivePrice(asset: string, erUrl?: string): Promise<number | null> {
   const feed = FEEDS[asset];
   if (!feed) return null;
+  // During a run, read the same rollup the run is delegated to, so the price
+  // on screen is the one the order will execute against.
+  if (erUrl) {
+    const p = await readPriceAt(erUrl, feed.address);
+    if (p && p.price > 0) return p.price;
+  }
   return readPriceLive(feed.address);
 }

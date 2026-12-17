@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
 import { ChainError, progressFor, startRun, userKeypair } from "@/lib/server/chain";
+import { recordRunStart } from "@/lib/server/users";
 import { baseConnection } from "@/lib/program";
+import { clientIp, rateLimit } from "@/lib/server/guard";
 import {
   CUSTOM_DURATIONS,
   CUSTOM_ENTRIES,
@@ -17,6 +19,9 @@ export async function POST(req: Request) {
   try {
     const user = await currentUser();
     if (!user) return NextResponse.json({ error: "unauth" }, { status: 401 });
+    if (!rateLimit(`run:start:${user.id}`, 20, 60_000) || !rateLimit(`run:start:ip:${clientIp(req)}`, 40, 60_000)) {
+      return NextResponse.json({ error: "too_many" }, { status: 429 });
+    }
     const body = (await req.json().catch(() => null)) as {
       vaultId?: unknown;
       session?: unknown;
@@ -55,13 +60,13 @@ export async function POST(req: Request) {
       ) {
         return NextResponse.json({ error: "bad_custom" }, { status: 400 });
       }
-      if (vault.requires != null) {
-        const prog = await progressFor(player.publicKey);
-        if (!prog || ((prog.cleared >> vault.requires) & 1) !== 1) {
-          return NextResponse.json({ error: "locked" }, { status: 403 });
-        }
-      }
       custom = { leverage, durationSecs, entryLamports };
+    }
+    if (vault.requires != null) {
+      const prog = await progressFor(player.publicKey);
+      if (!prog || ((prog.cleared >> vault.requires) & 1) !== 1) {
+        return NextResponse.json({ error: "locked" }, { status: 403 });
+      }
     }
     const entryNeeded = custom ? custom.entryLamports : (neededEntry as number);
     const balance = await baseConnection()
@@ -72,6 +77,7 @@ export async function POST(req: Request) {
     }
 
     const result = await startRun({ player, vaultId, sessionPubkey, custom });
+    await recordRunStart(user.id, result.nonce).catch((e) => console.error("run record", e));
     return NextResponse.json({ ...result, feed: vault.asset });
   } catch (e) {
     if (e instanceof ChainError) {

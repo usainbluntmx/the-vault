@@ -36,4 +36,6 @@ pub enum VaultError {
     NotOwner,
     #[msg("Run already extracted")]
     AlreadySettled,
+    #[msg("Only the deployment authority can do that")]
+    Unauthorized,
 }

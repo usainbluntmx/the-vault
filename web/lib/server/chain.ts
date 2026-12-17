@@ -2,6 +2,8 @@ import * as anchor from "@anchor-lang/core";
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import {
   DELEGATION_PROGRAM_ID,
+  MAGIC_CONTEXT_ID,
+  MAGIC_PROGRAM_ID,
   delegateBufferPdaFromDelegatedAccountAndOwnerProgram,
   delegationMetadataPdaFromDelegatedAccount,
   delegationRecordPdaFromDelegatedAccount,
@@ -146,45 +148,43 @@ export async function startRun(opts: {
   }
   const nonceBn = new anchor.BN(nonce.toString());
 
-  const sigStart = custom
-    ? await send(
-        connection,
-        player,
-        program.methods
-          .startRunCustom(
-            vaultId,
-            nonceBn,
-            custom.leverage,
-            new anchor.BN(custom.durationSecs),
-            new anchor.BN(custom.entryLamports),
-          )
-          .accounts({
-            player: player.publicKey,
-            vault,
-            run,
-            session: sessionPubkey,
-            house,
-            progress: progressPda(player.publicKey),
-            systemProgram: SystemProgram.programId,
-          }),
-      )
-    : await send(
-        connection,
-        player,
-        program.methods.startRun(vaultId, nonceBn).accounts({
+  // start_run + delegate_run in ONE transaction: if delegation failed after a
+  // confirmed start, the Open run would be stranded on base (settle rejects
+  // Open, lockdown is ER-only). One tx makes that window disappear.
+  const startIx = custom
+    ? await program.methods
+        .startRunCustom(
+          vaultId,
+          nonceBn,
+          custom.leverage,
+          new anchor.BN(custom.durationSecs),
+          new anchor.BN(custom.entryLamports),
+        )
+        .accounts({
+          player: player.publicKey,
+          vault,
+          run,
+          session: sessionPubkey,
+          house,
+          progress: progressPda(player.publicKey),
+          systemProgram: SystemProgram.programId,
+        })
+        .instruction()
+    : await program.methods
+        .startRun(vaultId, nonceBn)
+        .accounts({
           player: player.publicKey,
           vault,
           run,
           session: sessionPubkey,
           house,
           systemProgram: SystemProgram.programId,
-        }),
-      );
+        })
+        .instruction();
 
-  const sigDelegate = await send(
-    connection,
-    player,
-    program.methods.delegateRun(nonceBn).accounts({
+  const delegateIx = await program.methods
+    .delegateRun(nonceBn)
+    .accounts({
       payer: player.publicKey,
       bufferRun: delegateBufferPdaFromDelegatedAccountAndOwnerProgram(run, PROGRAM_ID),
       delegationRecordRun: delegationRecordPdaFromDelegatedAccount(run),
@@ -193,8 +193,13 @@ export async function startRun(opts: {
       ownerProgram: PROGRAM_ID,
       delegationProgram: DELEGATION_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
-    }),
-  );
+    })
+    .instruction();
+
+  const sigStart = await send(connection, player, {
+    transaction: async () => new Transaction().add(startIx, delegateIx),
+  });
+  const sigDelegate = sigStart;
 
   const deadline = Date.now() + 45_000;
   while (Date.now() < deadline) {
@@ -202,7 +207,7 @@ export async function startRun(opts: {
     if (st?.isDelegated && st.fqdn) {
       return { nonce: nonce.toString(), run: run.toBase58(), erUrl: normaliseFqdn(st.fqdn), sigStart, sigDelegate };
     }
-    await sleep(800);
+    await sleep(400);
   }
   throw new ChainError("delegation_timeout");
 }
@@ -348,6 +353,7 @@ export async function settleRun(
     connection,
     player,
     program.methods.settle(new anchor.BN(nonce.toString())).accounts({
+      cranker: player.publicKey,
       player: player.publicKey,
       run,
       house,
@@ -417,6 +423,65 @@ export async function progressForMany(players: PublicKey[]): Promise<(ProgressVi
     }
   }
   return out;
+}
+
+/**
+ * Close an abandoned run without the client: if it is still delegated, read it
+ * on the ER and (only when the clock already expired) lockdown + commit; then
+ * settle on base. `settle` is permissionless and pays `run.player`, so this is
+ * safe for custodial wallets. Returns "active" while the run still has time.
+ */
+export async function rescueRun(
+  player: Keypair,
+  nonce: bigint,
+): Promise<"settled" | "gone" | "active"> {
+  const run = runPda(player.publicKey, nonce);
+  const st = await getDelegationStatus(run).catch(() => null);
+  if (st?.isDelegated && st.fqdn) {
+    const er = new Connection(normaliseFqdn(st.fqdn), "confirmed");
+    const prog = readProgram(er);
+    const acc: any = await prog.account.run.fetch(run).catch(() => null);
+    if (acc) {
+      const status = Object.keys(acc.status)[0];
+      if (status === "open") {
+        const now = Math.floor(Date.now() / 1000);
+        if (now < Number(acc.deadline)) return "active";
+        await send(
+          er,
+          player,
+          prog.methods.lockdown(new anchor.BN(nonce.toString())).accounts({
+            payer: player.publicKey,
+            run,
+          }),
+          [],
+          true,
+        );
+      }
+      await send(
+        er,
+        player,
+        prog.methods.commitRun(new anchor.BN(nonce.toString())).accounts({
+          payer: player.publicKey,
+          run,
+          magicProgram: MAGIC_PROGRAM_ID,
+          magicContext: MAGIC_CONTEXT_ID,
+        }),
+        [],
+        true,
+      ).catch(() => null);
+      await waitUndelegated(player.publicKey, nonce, 30_000).catch(() => null);
+    }
+  }
+  const info = await baseConnection()
+    .getAccountInfo(run)
+    .catch(() => null);
+  if (!info || !info.owner.equals(PROGRAM_ID)) return "gone";
+  try {
+    await settleRun(player, nonce);
+    return "settled";
+  } catch {
+    return "active";
+  }
 }
 
 export async function progressFor(player: PublicKey): Promise<ProgressView | null> {

@@ -3,7 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import { claimFaucet, recordFaucet, releaseFaucet } from "@/lib/server/users";
 import { currentUser } from "@/lib/server/session";
 import { ChainError, faucetFunding } from "@/lib/server/chain";
-import { clientIp, rateLimit } from "@/lib/server/guard";
+import { clientIp, faucetGlobalBudget, rateLimit } from "@/lib/server/guard";
 
 const FAUCET_LAMPORTS = Number(process.env.FAUCET_LAMPORTS ?? 100_000_000); // 0.1 SOL
 
@@ -16,6 +16,9 @@ export async function POST(req: Request) {
     if (user.faucet_sig) return NextResponse.json({ error: "already_funded" }, { status: 409 });
     if (!rateLimit(`faucet:${clientIp(req)}`, 6, 10 * 60_000)) {
       return NextResponse.json({ error: "too_many" }, { status: 429 });
+    }
+    if (!faucetGlobalBudget()) {
+      return NextResponse.json({ error: "faucet_low" }, { status: 503 });
     }
     if (!(await claimFaucet(user.id))) {
       return NextResponse.json({ error: "already_funded" }, { status: 409 });

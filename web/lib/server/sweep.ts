@@ -1,0 +1,32 @@
+import type { UserRow } from "./db";
+import { rescueRun, userKeypair } from "./chain";
+import { markRunSettled, pendingRuns } from "./users";
+
+const lastSweep = new Map<number, number>();
+const THROTTLE_MS = 30_000;
+
+/**
+ * Best-effort cleanup of runs the player left behind (closed tab, lost session
+ * key). Runs in the background after a map load; `settle` is permissionless
+ * and pays the player, so the payout is never lost to an abandoned run.
+ */
+export function maybeSweep(user: UserRow): void {
+  const now = Date.now();
+  if (now - (lastSweep.get(user.id) ?? 0) < THROTTLE_MS) return;
+  lastSweep.set(user.id, now);
+  void (async () => {
+    try {
+      const nonces = await pendingRuns(user.id, 20_000);
+      if (nonces.length === 0) return;
+      const player = userKeypair(user.secret_enc);
+      for (const n of nonces) {
+        const res = await rescueRun(player, BigInt(n));
+        if (res === "gone" || res === "settled") {
+          await markRunSettled(user.id, n);
+        }
+      }
+    } catch (e) {
+      console.error("sweep", e);
+    }
+  })();
+}

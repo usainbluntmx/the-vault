@@ -13,6 +13,20 @@ pub const FIXED: u64 = 1_000_000_000;
 /// name, art and copy live in the client.
 pub const MAX_VAULTS: usize = 8;
 
+/// Vaults can only be created/retuned by the deployment authority. Anyone
+/// else creating a vault with a feed they control could mint loot at will.
+pub const ADMIN: Pubkey = pubkey!("Dj9VvhrDUMtumbkiY9dZPZQczmJHAwDvrdLY6kHoUDNS");
+
+/// Known Pyth Lazer feeds on devnet (SOL, BTC, ETH). A vault may only point at
+/// one of these; a custom feed that the attacker can rewrite is a free mint.
+pub const FEED_SOL: Pubkey = pubkey!("ENYwebBThHzmzwPLAQvCucUTsjyfBSZdD9ViXksS4jPu");
+pub const FEED_BTC: Pubkey = pubkey!("71wtTRDY8Gxgw56bXFt2oc6qeAbTxzStdNiC425Z51sr");
+pub const FEED_ETH: Pubkey = pubkey!("5vaYr1hpv8yrSpu8w3K95x22byYxUJCCNCSYJtqVWPvG");
+
+pub fn is_allowed_feed(feed: &Pubkey) -> bool {
+    *feed == FEED_SOL || *feed == FEED_BTC || *feed == FEED_ETH
+}
+
 /// Leverage is 1..=MAX_LEVERAGE
 pub const MAX_LEVERAGE: u8 = 20;
 

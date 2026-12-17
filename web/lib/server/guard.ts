@@ -11,10 +11,27 @@ export function parseNonce(value: unknown): bigint | null {
   }
 }
 
+/**
+ * Client IP behind Cloudflare Tunnel + Traefik. Cloudflare sets
+ * `cf-connecting-ip`; without it, take the LAST X-Forwarded-For hop (the one
+ * our own proxy appended) — the first entry is client-controlled and lets a
+ * script rotate its rate-limit bucket per request.
+ */
 export function clientIp(req: Request): string {
-  const xf = req.headers.get("x-forwarded-for") ?? "";
-  const first = xf.split(",")[0]?.trim();
-  return first || req.headers.get("x-real-ip") || "local";
+  const cf = req.headers.get("cf-connecting-ip")?.trim();
+  if (cf) return cf;
+  const hops = (req.headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (hops.length) return hops[hops.length - 1];
+  return req.headers.get("x-real-ip")?.trim() || "local";
+}
+
+/** Global hourly faucet budget (covers signup + retry, across all IPs). */
+export function faucetGlobalBudget(): boolean {
+  const max = Number(process.env.FAUCET_MAX_PER_HOUR ?? 20);
+  return rateLimit("faucet:global", max, 60 * 60_000);
 }
 
 const BUCKETS = new Map<string, number[]>();

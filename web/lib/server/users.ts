@@ -15,7 +15,7 @@ export async function createUser(emailRaw: string, password: string): Promise<Ne
   await ensureSchema();
   const email = emailRaw.trim().toLowerCase();
   const keypair = Keypair.generate();
-  const passwordHash = hashPassword(password);
+  const passwordHash = await hashPassword(password);
   const enc = encryptSecret(keypair.secretKey);
   const sql = db();
   const rows = await sql<UserRow[]>`
@@ -35,7 +35,7 @@ export async function login(emailRaw: string, password: string): Promise<UserRow
     from vault_users where email = ${email} limit 1
   `;
   const user = rows[0];
-  if (!user || !verifyPassword(password, user.password_hash)) return null;
+  if (!user || !(await verifyPassword(password, user.password_hash))) return null;
   return user;
 }
 
@@ -64,6 +64,40 @@ export async function recordFaucet(userId: number, sig: string, lamports: number
   await sql`update vault_users set faucet_sig = ${sig}, upfront_lamports = ${lamports} where id = ${userId}`;
 }
 
+/** Remember a started run so a server sweep can close it if the tab is lost. */
+export async function recordRunStart(userId: number, nonce: string): Promise<void> {
+  await ensureSchema();
+  const sql = db();
+  await sql`
+    insert into vault_runs (user_id, nonce) values (${userId}, ${nonce})
+    on conflict (user_id, nonce) do nothing
+  `;
+}
+
+export async function pendingRuns(userId: number, minAgeMs: number): Promise<string[]> {
+  await ensureSchema();
+  const sql = db();
+  const rows = await sql<{ nonce: string }[]>`
+    select nonce from vault_runs
+    where user_id = ${userId} and settled = false
+      and created_at < now() - (${Math.floor(minAgeMs / 1000)} * interval '1 second')
+    order by created_at asc
+    limit 10
+  `;
+  return rows.map((r) => String(r.nonce));
+}
+
+export async function markRunSettled(userId: number, nonce: string): Promise<boolean> {
+  await ensureSchema();
+  const sql = db();
+  const rows = await sql<{ id: number }[]>`
+    update vault_runs set settled = true
+    where user_id = ${userId} and nonce = ${nonce} and settled = false
+    returning id
+  `;
+  return rows.length > 0;
+}
+
 /** Running totals shown on the map: gross SOL paid out and entries spent. */
 export async function addRunStats(
   userId: number,
@@ -88,7 +122,9 @@ export async function boardRows(): Promise<BoardRow[]> {
   const sql = db();
   const rows = await sql<BoardRow[]>`
     select id, wallet, banked, spent, runs from vault_users
+    where runs > 0 or banked > 0 or spent > 0
     order by (banked - spent) desc, banked desc, created_at asc
+    limit 200
   `;
   return rows.map((r) => ({
     id: Number(r.id),

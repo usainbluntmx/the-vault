@@ -127,9 +127,15 @@ fn start_run_ix(player: &Pubkey, vault: &Pubkey, session: &Pubkey, vault_id: u8,
 }
 
 fn settle_ix(player: &Pubkey, nonce: u64) -> Instruction {
+    settle_ix_by(player, player, nonce)
+}
+
+/// `cranker` pays the fee and progress rent; `player` is the run's owner.
+fn settle_ix_by(cranker: &Pubkey, player: &Pubkey, nonce: u64) -> Instruction {
     Instruction {
         program_id: the_vault::ID,
         accounts: the_vault::accounts::Settle {
+            cranker: *cranker,
             player: *player,
             run: run_pda(player, nonce),
             house: house_pda(),
@@ -635,7 +641,7 @@ fn settle_rejects_an_open_run() {
 }
 
 #[test]
-fn settle_rejects_a_stranger() {
+fn settle_can_be_cranked_by_a_stranger_and_pays_the_player() {
     let mut h = setup();
     let stranger = Keypair::new();
     h.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
@@ -643,8 +649,21 @@ fn settle_rejects_a_stranger() {
         r.status = RunStatus::Extracted;
         r.equity_at_end = 1_100 * FIXED as i64;
     });
-    let ix = settle_ix(&stranger.pubkey(), h.nonce);
-    must_fail(&mut h.svm, &stranger, ix, &[], "stranger settles another player's run");
+    let player_before = h.svm.get_balance(&h.player.pubkey()).unwrap();
+    let house_before = h.svm.get_balance(&h.house).unwrap();
+    // The stranger cannot settle a *different* player's run with their own key:
+    let wrong = settle_ix(&stranger.pubkey(), h.nonce);
+    must_fail(&mut h.svm, &stranger, wrong, &[], "wrong player in the run seeds");
+    // But anyone can crank the real run, and the payout still lands on the player.
+    let ix = settle_ix_by(&stranger.pubkey(), &h.player.pubkey(), h.nonce);
+    must(&mut h.svm, &stranger, ix, &[]);
+    let house_after = h.svm.get_balance(&h.house).unwrap();
+    let player_after = h.svm.get_balance(&h.player.pubkey()).unwrap();
+    // payout = min(entry * 1100 / 1000, 1.10x cap) = 11_000_000 + bonus 2*entry
+    assert_eq!(house_before - house_after, 11_000_000 + 2 * ENTRY);
+    // Player also gets the closed run's rent back on top of the payout.
+    assert!(player_after - player_before >= 11_000_000 + 2 * ENTRY);
+    assert!(h.svm.get_account(&h.run).is_none(), "run closed by the crank");
 }
 
 #[test]

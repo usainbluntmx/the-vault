@@ -3,6 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
 import { progressFor } from "@/lib/server/chain";
 import { baseConnection } from "@/lib/program";
+import { maybeSweep } from "@/lib/server/sweep";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,8 @@ export async function GET() {
       baseConnection().getBalance(wallet).catch(() => 0),
       progressFor(wallet),
     ]);
+    // Fire-and-forget: close any run the player abandoned (lost tab/session).
+    maybeSweep(user);
     return NextResponse.json({
       signedIn: true,
       address: user.wallet,

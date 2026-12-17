@@ -88,6 +88,11 @@ pub mod the_vault {
     /// BASE. Create one campaign node. The parameters are data: the engine does
     /// not change between vaults.
     pub fn init_vault(ctx: Context<InitVault>, id: u8, params: VaultParams) -> Result<()> {
+        // The LiteSVM suite builds with `--features testing` to use random keys.
+        #[cfg(not(feature = "testing"))]
+        require_keys_eq!(ctx.accounts.authority.key(), ADMIN, VaultError::Unauthorized);
+        #[cfg(not(feature = "testing"))]
+        require!(is_allowed_feed(&params.feed), VaultError::WrongFeed);
         require!(id < MAX_VAULTS as u8, VaultError::BadVaultId);
         require!(
             params.duration_secs >= MIN_DURATION_SECS
@@ -141,6 +146,8 @@ pub mod the_vault {
     /// Only affects new runs: `start_run` copies every value it needs, so a
     /// live run keeps the numbers it started with.
     pub fn update_vault(ctx: Context<UpdateVault>, params: VaultParams) -> Result<()> {
+        #[cfg(not(feature = "testing"))]
+        require!(is_allowed_feed(&params.feed), VaultError::WrongFeed);
         require!(
             params.duration_secs >= MIN_DURATION_SECS
                 && params.duration_secs <= MAX_DURATION_SECS,
@@ -793,17 +800,21 @@ pub struct CommitRunCtx<'info> {
     pub run: Box<Account<'info, Run>>,
 }
 
-/// BASE settlement. `close = player` makes the run single-use.
+/// BASE settlement. Anyone can crank a finished run (cranker pays the fee and
+/// the progress rent); the payout always goes to `run.player`, and the run PDA
+/// seeds bind `player` to the run. `close = player` makes the run single-use.
 #[derive(Accounts)]
 #[instruction(nonce: u64)]
 pub struct Settle<'info> {
     #[account(mut)]
-    pub player: Signer<'info>,
+    pub cranker: Signer<'info>,
+    /// CHECK: the run's owner; seed-derived to the run PDA below, receives payout
+    #[account(mut)]
+    pub player: UncheckedAccount<'info>,
     #[account(
         mut,
         seeds = [RUN_SEED, player.key().as_ref(), nonce.to_le_bytes().as_ref()],
         bump = run.bump,
-        has_one = player @ VaultError::NotOwner,
         close = player
     )]
     pub run: Box<Account<'info, Run>>,
@@ -812,7 +823,7 @@ pub struct Settle<'info> {
     pub house: UncheckedAccount<'info>,
     #[account(
         init_if_needed,
-        payer = player,
+        payer = cranker,
         space = PROGRESS_SPACE,
         seeds = [PROGRESS_SEED, player.key().as_ref()],
         bump

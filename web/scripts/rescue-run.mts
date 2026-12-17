@@ -1,6 +1,8 @@
 /**
- * Rescue a run left in the ER: lockdown as any signer (allowed after the
- * deadline) -> wait for undelegation -> settle on base.
+ * Rescue a run left behind (abandoned tab, lost session key): read its real
+ * state, lockdown only if it is still Open (and the clock already expired),
+ * commit if delegated, then settle on base. `settle` is permissionless and
+ * always pays `run.player`, so this works for custodial players too.
  *
  * Usage: RUN=<run pda> NONCE=<u64> node scripts/rescue-run.mts
  */
@@ -56,19 +58,35 @@ const status = async () => {
 
 const st = await status();
 console.log("delegation:", st.isDelegated, st.fqdn);
+
+let player: PublicKey | null = null;
+
 if (st.isDelegated) {
   const url = (st.fqdn.startsWith("http") ? st.fqdn : `https://${st.fqdn}`).replace(/\/+$/, "");
   const er = new Connection(url, "confirmed");
   const prog = programAt(er);
-  const sig = await send(
-    er,
-    prog.methods.lockdown(nonce).accounts({
-      payer: payer.publicKey,
-      run,
-    }),
-    true,
+  const acc: any = await prog.account.run.fetch(run);
+  player = acc.player as PublicKey;
+  const runState = Object.keys(acc.status)[0];
+  const deadline = Number(acc.deadline);
+  console.log(
+    `run on ER: status=${runState} player=${player.toBase58()} deadline=${new Date(deadline * 1000).toISOString()}`,
   );
-  console.log("[ER] lockdown", sig);
+
+  if (runState === "open") {
+    if (Date.now() / 1000 < deadline) {
+      throw new Error("run is still Open with time left: only the session key can lock it down");
+    }
+    const sigLock = await send(
+      er,
+      prog.methods.lockdown(nonce).accounts({ payer: payer.publicKey, run }),
+      true,
+    );
+    console.log("[ER] lockdown", sigLock);
+  } else {
+    console.log("[ER] run already finished, skipping lockdown");
+  }
+
   const sigCommit = await send(
     er,
     prog.methods.commitRun(nonce).accounts({
@@ -88,18 +106,29 @@ if (st.isDelegated) {
 }
 
 const base = new Connection(BASE_RPC, "confirmed");
+const programBase = programAt(base);
 for (let i = 0; i < 20; i++) {
   const info = await base.getAccountInfo(run);
   if (info && info.owner.equals(PROGRAM_ID)) break;
   await sleep(1000);
 }
+if (!player) {
+  const acc: any = await programBase.account.run.fetch(run);
+  player = acc.player as PublicKey;
+  console.log(`run on base: status=${Object.keys(acc.status)[0]} player=${player.toBase58()}`);
+}
+
 const housePda = PublicKey.findProgramAddressSync([Buffer.from("house")], PROGRAM_ID)[0];
-const progressPda = PublicKey.findProgramAddressSync([Buffer.from("progress"), payer.publicKey.toBuffer()], PROGRAM_ID)[0];
-const houseBefore = await base.getBalance(housePda);
+const progressPda = PublicKey.findProgramAddressSync(
+  [Buffer.from("progress"), player.toBuffer()],
+  PROGRAM_ID,
+)[0];
+const playerBefore = await base.getBalance(player);
 const sig = await send(
   base,
-  programAt(base).methods.settle(nonce).accounts({
-    player: payer.publicKey,
+  programBase.methods.settle(nonce).accounts({
+    cranker: payer.publicKey,
+    player,
     run,
     house: housePda,
     progress: progressPda,
@@ -107,4 +136,4 @@ const sig = await send(
   }),
 );
 console.log("[base] settle", sig);
-console.log("house delta", (houseBefore - (await base.getBalance(housePda))) / 1e9, "SOL (expect 0 for locked)");
+console.log("paid to player:", ((await base.getBalance(player)) - playerBefore) / 1e9, "SOL");

@@ -46,11 +46,19 @@ docker-compose.yml    web + postgres, Traefik labels for Dokploy
   listed values.
 - Vaults are data (`VaultConfig`), not code: `init_vault` creates a row and
   `update_vault` (authority only) retunes it; live runs keep the numbers they
-  started with.
+  started with. Both are restricted to the deployment authority (`ADMIN`) and
+  to the three known Pyth Lazer feeds, so nobody can mint a vault with a feed
+  they control.
+- `settle` is permissionless (any signer cranks it, pays only the fee/rent) and
+  always pays `run.player`; `lockdown` + `commit_run` are permissionless after
+  the deadline. Orphaned runs can therefore be closed by the operator or by the
+  player, forever.
 
 ```bash
-# LiteSVM tests (19 flow + 9 unit). LiteSVM 0.10 only loads SBPF v0:
-cd programs/the-vault && cargo-build-sbf --arch v0 --sbf-out-dir ../../target/deploy-local
+# LiteSVM tests. The `testing` feature lets them use random keys (authority and
+# feed whitelist are enforced in the deployed build, built WITHOUT the feature).
+# LiteSVM 0.10 only loads SBPF v0:
+cd programs/the-vault && cargo-build-sbf --arch v0 --features testing --sbf-out-dir ../../target/deploy-local
 cd ../.. && cargo test
 ```
 

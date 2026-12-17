@@ -663,12 +663,13 @@
       ],
       "accounts": [
         {
-          "name": "player",
+          "name": "cranker",
           "writable": true,
-          "signer": true,
-          "relations": [
-            "run"
-          ]
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true
         },
         {
           "name": "run",
@@ -1212,6 +1213,11 @@
       "code": 6016,
       "name": "AlreadySettled",
       "msg": "Run already extracted"
+    },
+    {
+      "code": 6017,
+      "name": "Unauthorized",
+      "msg": "Only the deployment authority can do that"
     }
   ],
   "types": [

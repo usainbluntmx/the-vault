@@ -280,6 +280,7 @@ const houseBeforeSettle = await base.getBalance(housePda);
 const sigSettle = await send(
   base,
   programBase.methods.settle(nonceBn).accounts({
+    cranker: payer.publicKey,
     player: payer.publicKey,
     run,
     house: housePda,
