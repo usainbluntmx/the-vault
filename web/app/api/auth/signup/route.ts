@@ -31,7 +31,7 @@ export async function POST(req: Request) {
       }
       throw e;
     }
-    const { user, keypair } = created;
+    const { user, keypair, recoveryCode } = created;
 
     let faucetSig: string | null = null;
     let faucetErr: string | null = null;
@@ -49,7 +49,10 @@ export async function POST(req: Request) {
 
     const token = await createSession(user.id);
     await setSessionCookie(token);
-    return NextResponse.json({ address: user.wallet, faucetSig, faucetErr }, { status: 201 });
+    return NextResponse.json(
+      { address: user.wallet, faucetSig, faucetErr, recoveryCode },
+      { status: 201 },
+    );
   } catch (e) {
     console.error("signup", e);
     return NextResponse.json({ error: "server_error" }, { status: 500 });

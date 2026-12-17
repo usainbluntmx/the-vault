@@ -66,7 +66,9 @@ pay from House to run.player, write PlayerProgress, close Run
 **Status (Dec 17, 2026): playable end-to-end on devnet.** The lifecycle
 `start_run → delegate_run → ER open/close → extract → commit_run → settle` is
 verified on devnet and the payout matches the formula to the lamport; `lockdown`
-pays 0. The web client creates a custodial devnet wallet from email + password,
+pays 0. The web client creates a custodial devnet wallet from email + password
+(and shows a one-time recovery code; `POST /api/auth/recover` resets the password
+with it, `POST /api/auth/recovery` rotates it from the profile),
 funds it from a faucet, and plays through the API + a browser-held session key.
 Deploy target: Dokploy (homelab) via `docker-compose.yml` — see `docs/DEPLOY.md`.
 

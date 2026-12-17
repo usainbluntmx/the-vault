@@ -89,7 +89,7 @@ own Postgres you additionally get scheduled backups to S3.
 
 - Custodial wallets: the server can sign for users; `VAULT_MASTER_KEY` compromise
   exposes every demo wallet. Devnet play money only.
-- Losing the password loses the account (no recovery flow yet).
+- Password reset uses a one-time **recovery code** shown at signup (12 chars, sha256-hashed in `vault_users.recovery_hash`, rotated on use, sessions revoked). There is no email delivery: if the user lost both password and code, the account is unrecoverable without a DB intervention. Signed-in users can issue a fresh code from PROFILE.
 - Faucet has no email verification/captcha: one 0.1 SOL transfer per account.
   Rate limits key on `CF-Connecting-IP` (or the proxy-appended X-Forwarded-For
   hop), and a global hourly budget (`FAUCET_MAX_PER_HOUR`, default 20 grants)

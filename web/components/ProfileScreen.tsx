@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { bestMultiplier, formatSolExact } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
 import Dock from "./Dock";
@@ -34,6 +35,25 @@ export default function ProfileScreen({
   const cleared = progress.cleared.length;
   const best = Math.max(0, ...Object.values(progress.best));
   const sign = net > 0 ? "+" : net < 0 ? "−" : "";
+  const [recovery, setRecovery] = useState<string | null>(null);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeErr, setCodeErr] = useState<string | null>(null);
+
+  async function issueRecovery() {
+    if (codeBusy) return;
+    setCodeBusy(true);
+    setCodeErr(null);
+    try {
+      const res = await fetch("/api/auth/recovery", { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as { recoveryCode?: string; error?: string };
+      if (!res.ok || !data.recoveryCode) throw new Error(data.error ?? "error");
+      setRecovery(data.recoveryCode);
+    } catch {
+      setCodeErr("COULD NOT ISSUE A CODE, TRY AGAIN");
+    } finally {
+      setCodeBusy(false);
+    }
+  }
 
   return (
     <main className="profile">
@@ -90,6 +110,24 @@ export default function ProfileScreen({
           </b>
           <span className="p-sub mono">AVAILABLE</span>
         </div>
+      </section>
+
+      <section className="p-recovery">
+        <button
+          type="button"
+          className="ghost"
+          onClick={issueRecovery}
+          disabled={codeBusy}
+        >
+          {codeBusy ? "GENERATING…" : recovery ? "NEW RECOVERY CODE" : "RECOVERY CODE"}
+        </button>
+        {recovery && (
+          <div className="p-code">
+            <span className="k mono">SAVE IT — SHOWN ONCE, REPLACES THE OLD ONE</span>
+            <b className="mono auth-code">{recovery}</b>
+          </div>
+        )}
+        {codeErr && <p className="auth-error">{codeErr}</p>}
       </section>
 
       <button

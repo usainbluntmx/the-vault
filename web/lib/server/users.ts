@@ -5,11 +5,32 @@ import {
 } from "./db";
 import { encryptSecret, hashPassword, sha256Hex, verifyPassword } from "./crypto";
 import { Keypair } from "@solana/web3.js";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 
 const SESSION_DAYS = 30;
 
-export type NewUser = { user: UserRow; keypair: Keypair };
+export type NewUser = { user: UserRow; keypair: Keypair; recoveryCode: string };
+
+/** Human-typed, no 0/O/1/I/L: 12 chars = ~59 bits, grouped 4-4-4. */
+const RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+export function generateRecoveryCode(): string {
+  let out = "";
+  while (out.length < 12) {
+    const b = randomBytes(1)[0];
+    if (b >= 248) continue; // 31 × 8: reject to keep the draw uniform
+    out += RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length];
+  }
+  return `${out.slice(0, 4)}-${out.slice(4, 8)}-${out.slice(8, 12)}`;
+}
+
+export function normalizeRecoveryCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function recoveryHash(code: string): string {
+  return sha256Hex(normalizeRecoveryCode(code));
+}
 
 export async function createUser(emailRaw: string, password: string): Promise<NewUser> {
   await ensureSchema();
@@ -17,13 +38,61 @@ export async function createUser(emailRaw: string, password: string): Promise<Ne
   const keypair = Keypair.generate();
   const passwordHash = await hashPassword(password);
   const enc = encryptSecret(keypair.secretKey);
+  const recoveryCode = generateRecoveryCode();
   const sql = db();
   const rows = await sql<UserRow[]>`
-    insert into vault_users (email, password_hash, wallet, secret_enc)
-    values (${email}, ${passwordHash}, ${keypair.publicKey.toBase58()}, ${enc})
+    insert into vault_users (email, password_hash, recovery_hash, wallet, secret_enc)
+    values (${email}, ${passwordHash}, ${recoveryHash(recoveryCode)}, ${keypair.publicKey.toBase58()}, ${enc})
     returning id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, banked, spent, runs, created_at
   `;
-  return { user: rows[0], keypair };
+  return { user: rows[0], keypair, recoveryCode };
+}
+
+/**
+ * Reset with the recovery code shown at signup. On success the code is
+ * rotated (a used code never works twice), every session is revoked, and the
+ * new code is returned once.
+ */
+export async function resetWithRecovery(
+  emailRaw: string,
+  codeRaw: string,
+  newPassword: string,
+): Promise<{ user: UserRow; recoveryCode: string } | null> {
+  await ensureSchema();
+  const email = emailRaw.trim().toLowerCase();
+  const normalized = normalizeRecoveryCode(codeRaw);
+  if (normalized.length !== 12) return null;
+  const sql = db();
+  const rows = await sql<UserRow[]>`
+    select id, email, password_hash, recovery_hash, wallet, secret_enc, faucet_sig,
+           upfront_lamports, banked, spent, runs, created_at
+    from vault_users where email = ${email} limit 1
+  `;
+  const user = rows[0];
+  const stored = user?.recovery_hash ?? null;
+  if (!user || !stored) return null;
+  const given = Buffer.from(recoveryHash(normalized), "hex");
+  const expected = Buffer.from(stored, "hex");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+
+  const passwordHash = await hashPassword(newPassword);
+  const nextCode = generateRecoveryCode();
+  await sql`
+    update vault_users
+    set password_hash = ${passwordHash}, recovery_hash = ${recoveryHash(nextCode)}
+    where id = ${user.id}
+  `;
+  await sql`delete from vault_sessions where user_id = ${user.id}`;
+  return { user, recoveryCode: nextCode };
+}
+
+/** Fresh recovery code for a signed-in account (invalidates the old one). */
+export async function rotateRecovery(userId: number): Promise<string> {
+  await ensureSchema();
+  const code = generateRecoveryCode();
+  const sql = db();
+  await sql`update vault_users set recovery_hash = ${recoveryHash(code)} where id = ${userId}`;
+  return code;
 }
 
 export async function login(emailRaw: string, password: string): Promise<UserRow | null> {
