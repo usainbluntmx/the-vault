@@ -1,8 +1,5 @@
-# THE VAULT × Solana Blitz v11 — plan de implementación
+# THE VAULT — plan de implementación
 
-**Evento:** Solana Blitz v11 · "Play the Market" (MagicBlock)
-**Kickoff:** mar 15 dic 2026, 11:00 CET (10:00 UTC) — **pasado**
-**Deadline:** mar 22 dic 2026, 11:00 CET — **6 días desde el 15 dic, 23:40 CET**
 **Programa:** `the_vault` · `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — **desplegado en devnet** (15 dic 21:47 CET; upgrade con `commit_run` a las 23:11 CET)
 **Workspace:** `~/work/the-vault` — git inicializado el 15 dic
 
@@ -125,13 +122,13 @@ Detalle completo en `docs/UI.md`.
 | 12 dic | Cliente: conexión, `start_run`, delegate, trade, extract, settle | flujo completo en consola |
 | 13 dic | UI RUN + DOOR | una bóveda jugable en browser |
 | 14 dic | MAP + RESULT + arte + sonido | campaña completa local |
-| **15 dic** | Kickoff, registro, `git init`, primer commit | repo del evento |
+| **15 dic** | `git init`, primer commit | repo del proyecto |
 | 16–18 dic | Fog, Leak, Auditor + tuning con simulador | 5 bóvedas |
 | 19–20 dic | Bots de práctica, perfil, leaderboard simple, pulido | producto |
 | 21 dic | Congelar features, grabar video, README | paquete |
-| 22 dic 11:00 | Submit en BUILD | enviado |
+| 22 dic | Congelar alcance y documentación | v1.0 |
 
-**Hoy–14 dic es prototipo local, sin git.** El 15 se crea el repo del evento y se porta el motor ya probado; la autoría previa se declara en el README.
+**Hasta el 14 dic es prototipo local, sin git.** El 15 se crea el repo del proyecto y se porta el motor ya probado.
 
 ---
 
@@ -174,13 +171,10 @@ Detalle completo en `docs/UI.md`.
 
 ---
 
-## 11. Atribución honesta (para el README)
-
-```md
-## Built at Solana Blitz v11
+## 11. Procedencia
 
 El motor (reloj, PnL, extract/lockdown, delegación ER) se prototipó localmente
-antes del evento para validar el stack. El repo del evento se creó el 15 dic y
-el código se portó desde ese prototipo. Lo construido durante la semana:
-mapa, cinco bóvedas, UI, bots, payout y video.
-```
+antes de abrir el repo para validar el stack; el código se portó desde ese
+prototipo. Desde el primer commit: deploy en devnet, `commit_run`, E2E
+verificado, mapa, cinco bóvedas, UI móvil, PWA, cuentas custodiales con faucet
+y el pipeline de deploy en Dokploy.

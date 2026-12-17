@@ -85,7 +85,7 @@ solana program deploy target/deploy/the_vault.so --program-id target/deploy/the_
 Postgres backup: the `db` service keeps data in the `vault-db` volume; with Dokploy's
 own Postgres you additionally get scheduled backups to S3.
 
-## 4. Known limits (accepted for the hackathon)
+## 4. Known limits (devnet build)
 
 - Custodial wallets: the server can sign for users; `VAULT_MASTER_KEY` compromise
   exposes every demo wallet. Devnet play money only.

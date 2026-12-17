@@ -1,7 +1,6 @@
 # THE VAULT
 
 **Play it live:** https://the-vault.zerotwolabs.xyz — devnet only, test funds, no real money.
-**Demo video:** <!-- TODO: paste the 2-3 min Pitch & Demo link here before submitting -->
 
 A 90-second extraction game on live Pyth prices. Pay an entry, trade LONG/SHORT
 against the real SOL/BTC/ETH price **inside a MagicBlock Ephemeral Rollup**; every
@@ -221,11 +220,3 @@ Dokploy (Docker Compose) — env values live in `~/.config/solana/the-vault-env.
 
 - Devnet only. Test funds. No real money.
 - No commit ever includes a keypair, a secret, or the env file.
-
-## Built at Solana Blitz v11
-
-The engine (clock, PnL, extract/lockdown, ER delegation) was prototyped locally
-before the event to validate the stack. The event repo was created on Dec 15 and
-the code was ported from that prototype. Built during the week: devnet deploy,
-`commit_run`, verified E2E, map, five vaults, mobile UI, PWA, custodial accounts
-with faucet, and the Dokploy deploy pipeline.

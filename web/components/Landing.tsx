@@ -151,7 +151,7 @@ export default function Landing() {
       </section>
 
       <footer className="l-foot">
-        <span className="mono">BUILT AT SOLANA BLITZ V11 · TEST FUNDS ONLY</span>
+        <span className="mono">SOLANA DEVNET · TEST FUNDS ONLY</span>
         <Link href="/play" className="mono">
           PLAY →
         </Link>
