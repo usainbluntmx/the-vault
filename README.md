@@ -68,7 +68,12 @@ pay from House to run.player, write PlayerProgress, close Run
 verified on devnet and the payout matches the formula to the lamport; `lockdown`
 pays 0. The web client creates a custodial devnet wallet from email + password
 (and shows a one-time recovery code; `POST /api/auth/recover` resets the password
-with it, `POST /api/auth/recovery` rotates it from the profile),
+with it, `POST /api/auth/recovery` rotates it from the profile, `POST /api/auth/email`
+changes the email after re-checking the password). Each vault door also offers
+**PRACTICE**: a free off-chain run on the real engine against a bot (`lib/bot.ts`)
+with no entry and no payout. `npm run stats` prints the analytics summary
+(`vault_events` + `POST /api/events` + `GET /api/analytics`, token derived from
+`VAULT_MASTER_KEY`).
 funds it from a faucet, and plays through the API + a browser-held session key.
 Deploy target: Dokploy (homelab) via `docker-compose.yml` — see `docs/DEPLOY.md`.
 

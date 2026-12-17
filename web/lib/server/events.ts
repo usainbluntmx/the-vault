@@ -80,7 +80,7 @@ export async function analyticsSummary(): Promise<AnalyticsSummary> {
       (select count(*) from vault_results where cleared) as "runsCleared",
       (select count(distinct user_id) from vault_results) as players,
       (select count(distinct user_id) from vault_results where created_at > now() - interval '24 hours') as "players24h",
-      (select count(distinct user_id) from vault_users where created_at > now() - interval '24 hours') as "newPlayers24h"
+      (select count(distinct id) from vault_users where created_at > now() - interval '24 hours') as "newPlayers24h"
   `;
 
   const funnelRows = await sql<

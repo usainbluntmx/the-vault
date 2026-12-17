@@ -19,7 +19,8 @@ Verificado en devnet y en producción:
 - **Web:** landing, MAP (5 nodos + Forge + candado), DOOR, RUN (gráfica, reloj, loot, LONG/SHORT, leverage, EXTRACT), RESULT (loot, loot multiplier con 3.er decimal cuando aplica, payout, proof on-chain), **Perfil**, **Ranks** (leaderboard global por net SOL), **How to play**, **dock** flotante estilo iOS, **Daily Vault** con tablero del día, tarjeta de resultado compartible (PNG), SFX sintetizados + haptics con mute, PWA instalable (iOS/Android), UI móvil verificada 320→844 px.
 - **Cuentas:** custodiales con email+contraseña, faucet de 0.1 SOL por cuenta, sesión persistente, wallet chip; cuentas legacy descifrables (fallback sha256).
 - **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marca `ok:false` si la house baja de 1 SOL y la UI avisa), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres con `vault_results`; sweep de runs abandonadas; hardening de extracción (`extract-guard`) y de faucet (límite por IP + tope horas).
-- **Pruebas:** 18 tests JS (`npm test`, paridad motor local ↔ Rust), `tsc --noEmit` y `pnpm build` en verde, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
+- **Cuentas y producto:** registro/login custodial, código de recuperación de un solo uso, cambio de correo desde PROFILE, PRACTICE gratis contra un bot off-chain desde cada puerta, analytics propio (`vault_events`, `POST /api/events`, `GET /api/analytics`, `npm run stats`).
+- **Pruebas:** 20 tests JS (`npm test`, paridad motor local ↔ Rust), `tsc --noEmit` y `pnpm build` en verde, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
 
 Pendiente / no hecho (detalle en §12):
 
@@ -39,9 +40,9 @@ Pendiente / no hecho (detalle en §12):
 | A | Motor de run (reloj, posición, PnL, extract, lockdown) | Es el juego | **hecho** |
 | B | 5 bóvedas data-driven (`VaultConfig`) + Forge custom | Contenido sin código nuevo | **hecho** |
 | C | Mapa de campaña (5 nodos + Forge + teaser) | Progresión y demo | **hecho** |
-| D | Modo solo vs. bots de práctica | El jugador puede probar sin segunda wallet | **no hecho** (hoy solo) |
+| D | Modo solo vs. bots de práctica | El jugador puede probar sin segunda wallet | **hecho** (PRACTICE vs bot, off-chain) |
 | E | Payout de house + progreso on-chain | Propiedad real y perfil | **hecho** |
-| F | Perfil: bóvedas limpias, mejor loot, leaderboard | Retención | **hecho** |
+| F | Perfil: bóvedas limpias, mejor loot, leaderboard, cambiar email, código de recuperación | Retención | **hecho** |
 
 **Fuera de alcance, sin discusión:** multiplayer, lobbies, PvP, torneos, marketplace, token propio, mainnet, app móvil nativa, SDK, VRF en la v1, cuenta de creador, analytics.
 
@@ -208,10 +209,12 @@ y el pipeline de deploy en Dokploy.
 4. **Video demo 40–60 s** (una run ganada y una perdida).
 
 ### P1 — producto (post-demo, devnet)
-5. ~~**Recuperación de contraseña**~~ — hecho: código de recuperación de un solo uso (12 chars, hash sha256, rotado al usarse, revoca sesiones); pantalla en signup, `POST /api/auth/recover` con "FORGOT PASSWORD?" y rotación desde PROFILE. Falta solo cambio de correo.
-6. **Wallet connect no custodial** (Phantom/Solflare) para quien ya tiene wallet; mantiene custodial como opción rápida.
-7. **Bots de práctica** (modo solo con un bot simple; ítem D del alcance).
-8. **Analytics mínimo de rondas** (embudo: signup → run → extract) y error tracking.
+5. ~~**Recuperación de contraseña**~~ — hecho: código de recuperación de un solo uso (12 chars, hash sha256, rotado al usarse, revoca sesiones); pantalla en signup, `POST /api/auth/recover` con "FORGOT PASSWORD?" y rotación desde PROFILE.
+6. ~~**Cambio de correo**~~ — hecho: `POST /api/auth/email` (sesión + contraseña actual), formulario en PROFILE.
+7. ~~**Bots de práctica**~~ — hecho: PRACTICE gratis y off-chain desde la puerta de cada bóveda; corre el motor real contra un bot (`lib/bot.ts`, leverage máximo, 2–4 trades) y compara loot (YOU vs BOT). Ítem D del alcance.
+8. ~~**Analytics mínimo**~~ — hecho: tabla `vault_events` (allow-list de 11 eventos), `POST /api/events`, `GET /api/analytics` (token derivado de `VAULT_MASTER_KEY`) y `npm run stats` con embudo signup → primer run → extract → clear, eventos 24 h y 14 días.
+9. **Wallet connect no custodial** (Phantom/Solflare) para quien ya tiene wallet; mantiene custodial como opción rápida.
+10. **Error tracking externo** (hoy solo `/api/health` y contadores propios).
 
 ### P2 — antes de mainnet (fuera de alcance hoy)
-9. Auditoría del programa, autoridad de upgrade en multisig, revisión legal de dinero real, liquidez/economía de la house con SOL real, verificación de correo/captcha en faucet (si existiera), backups gestionados de Postgres y monitoreo/uptime externo.
+11. Auditoría del programa, autoridad de upgrade en multisig, revisión legal de dinero real, liquidez/economía de la house con SOL real, verificación de correo/captcha en faucet (si existiera), backups gestionados de Postgres y monitoreo/uptime externo.
