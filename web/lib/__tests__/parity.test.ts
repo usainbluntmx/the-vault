@@ -37,12 +37,12 @@ function runOf(vaultId: number, overrides: Partial<Run> = {}): Run {
 
 test("the vault table mirrors the on-chain VaultConfig seed", () => {
   const expected = [
-    { id: 0, duration: 90, cost: 5, leverage: 2, entryLamports: 10_000_000, capBps: 11_000, clearBps: 10_000, modifiers: 0 },
-    { id: 1, duration: 70, cost: 10, leverage: 5, entryLamports: 10_000_000, capBps: 15_000, clearBps: 10_500, modifiers: 0 },
-    { id: 2, duration: 100, cost: 6, leverage: 8, entryLamports: 10_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HIDDEN_LOOT },
-    { id: 3, duration: 90, cost: 5, leverage: 8, entryLamports: 20_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HOLD_DRAIN },
-    { id: 4, duration: 80, cost: 8, leverage: 20, entryLamports: 20_000_000, capBps: 30_000, clearBps: 11_000, modifiers: MOD_HIDDEN_LOOT | MOD_HOLD_DRAIN },
-    { id: 5, duration: 60, cost: 5, leverage: 20, entryLamports: 10_000_000, capBps: 20_000, clearBps: 10_000, modifiers: MOD_CUSTOM },
+    { id: 0, duration: 90, cost: 5, leverage: 50, entryLamports: 10_000_000, capBps: 11_000, clearBps: 10_000, modifiers: 0 },
+    { id: 1, duration: 70, cost: 10, leverage: 200, entryLamports: 10_000_000, capBps: 15_000, clearBps: 10_500, modifiers: 0 },
+    { id: 2, duration: 100, cost: 6, leverage: 200, entryLamports: 10_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HIDDEN_LOOT },
+    { id: 3, duration: 90, cost: 5, leverage: 200, entryLamports: 20_000_000, capBps: 20_000, clearBps: 10_500, modifiers: MOD_HOLD_DRAIN },
+    { id: 4, duration: 80, cost: 8, leverage: 200, entryLamports: 20_000_000, capBps: 30_000, clearBps: 11_000, modifiers: MOD_HIDDEN_LOOT | MOD_HOLD_DRAIN },
+    { id: 5, duration: 60, cost: 5, leverage: 200, entryLamports: 10_000_000, capBps: 20_000, clearBps: 10_000, modifiers: MOD_CUSTOM },
   ];
 
   assert.equal(VAULTS.filter((v) => !v.locked).length, 6, "five vaults + the custom forge");

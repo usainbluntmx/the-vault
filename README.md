@@ -13,8 +13,8 @@ payout 0.
 1. Open https://the-vault.zerotwolabs.xyz/play and sign up (email + password, any
    email works — it creates a custodial devnet wallet and funds it with 0.1 SOL
    from the faucet automatically).
-2. Pick **The Till** (90 s, 2× max leverage, 0.01 SOL entry) and hit ENTER.
-3. Tap **LONG** at 2×. Watch the clock drop by 5 s and the price tick live from
+2. Pick **The Till** (90 s, 50× max leverage, 0.01 SOL entry) and hit ENTER.
+3. Tap **LONG** at 50× (the default chip). Watch the clock drop by 5 s and the price tick live from
    the rollup.
 4. Tap **EXTRACT** before the bar empties. The result screen shows the payout,
    the NET, and the on-chain proof (start + delegate tx, order tx, settle tx).
@@ -96,11 +96,11 @@ docker-compose.yml    web + postgres, Traefik labels for Dokploy
   house on top of the payout (program `CLEAR_BONUS_MULT`, once per vault per
   player). Loot is run equity, not a wallet balance: payout = entry × equity ÷
   1,000, capped by the vault.
-- Leverage caps per vault: The Till 2×, The Fuse 5×, The Fog 8×, The Leak 8×,
-  The Auditor 20× (`MAX_LEVERAGE = 20`). Chips in a run come from the run's
-  `max_leverage`.
+- Leverage caps per vault: The Till 50×, The Fuse 200×, The Fog 200×, The Leak
+  200×, The Auditor 200×, The Forge 200× (`MAX_LEVERAGE = 250`). Chips in a run
+  come from the run's `max_leverage`.
 - **The Forge (vault 5, `M_CUSTOM`)** unlocks after clearing The Auditor. Its
-  `start_run_custom` lets the player pick leverage (1–20×), entry fee
+  `start_run_custom` lets the player pick leverage (up to the vault max), entry fee
   (0.01/0.02/0.05 SOL) and duration (30–180s); the program bounds the ranges,
   mirrors the unlock check from `PlayerProgress`, and the API only accepts the
   listed values.

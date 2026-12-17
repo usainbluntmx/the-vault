@@ -26,7 +26,7 @@ export const SIGMA_PER_SEC: Record<string, number> = {
   ETH: 0.000058,
 };
 
-export type Policy = "oneshot" | "active" | "target";
+export type Policy = "oneshot" | "active" | "target" | "greedy";
 
 export type SimOptions = {
   runs?: number;
@@ -91,9 +91,11 @@ export function simulateRun(vault: Vault, rand: () => number, opts: SimOptions =
   // Side is a coin flip: the price walk has no drift, so there is no edge.
   const side: Side = rand() < 0.5 ? 1 : -1;
   const holdSecs =
-    policy === "oneshot"
-      ? Math.min(vault.duration - 2 * vault.cost, 8 + Math.floor(rand() * 22))
-      : 6 + Math.floor(rand() * 13);
+    policy === "greedy"
+      ? vault.duration // hold until the clock itself kills the run
+      : policy === "oneshot"
+        ? Math.min(vault.duration - 2 * vault.cost, 8 + Math.floor(rand() * 22))
+        : 6 + Math.floor(rand() * 13);
 
   let run = createRun(vault, 0);
   let now = 0;
@@ -130,6 +132,7 @@ export function simulateRun(vault: Vault, rand: () => number, opts: SimOptions =
       step();
       if (run.deadline - now <= safety) break;
     }
+    if (policy === "greedy") break; // leave it open; the final extract handles the clock
     if (run.status !== "open") break;
 
     run = closePosition(run, price, now);

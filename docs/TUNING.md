@@ -11,7 +11,7 @@ node scripts/scan.mts                # barrido de leverage / umbral de clear
 - `lib/sim.ts` juega contra el **motor real** (`lib/game.ts`: reloj, PnL, drain, extract, lockdown) sobre un paseo de precios sembrado (GBM, sin drift). Lado aleatorio 50/50, leverage de los chips de la bóveda, hold 6–18 s (`active`), un solo trade (`oneshot`), o banco al tocar el umbral (`target`).
 - Volatilidad medida el 17 dic 2026 (150 s, 1 muestra/s, freshest de los 4 rollups + base): σ/s **SOL 0.0087 %**, **BTC 0.0059 %**, **ETH 0.0058 %** (≈49 %, 33 %, 33 % anualizado). En una run de 90 s eso es **σ ≈ 0.08 %**.
 
-## Resultado con los params actuales (10k runs/bóveda)
+## Antes del retune — params originales (10k runs/bóveda)
 
 | Bóveda | Lev. máx | Clear | Tasa de clear | Liquidación | Mediana loot | p95 loot |
 |---|---|---|---|---|---|---|
@@ -39,17 +39,31 @@ Tasa de clear / liquidación por leverage máximo (umbral actual):
 
 Las liquidaciones totales siguen siendo raras incluso a 1000× (0.2–0.4 %): hacen falta movimientos de 1/lev y la ventana es de 1–2 minutos. Lo que sí crece con el leverage es la **severidad** de cada movimiento: a 200× un 0.1 % de precio mueve ±20 % del loot.
 
-## Retune propuesto (pendiente de aprobar)
+## Retune aplicado (17 dic 2026)
 
-Subir el leverage máximo para que los umbrales actuales se puedan tocar, sin cambiar la fórmula ni los caps:
+Programa actualizado en devnet (`MAX_LEVERAGE` 20 → 250, upgrade `5iXkNwLn…`) y `update_vault` en las 6 bóvedas (readback verificado). Tabla cliente, chips, briefs, `parity.test.ts` y docs actualizados. El chip por defecto en RUN ahora es el máximo de la bóveda: con vol real, los chips bajos no mueven el loot lo suficiente y un jugador que no toca el selector se quedaría en 0 % de clears.
 
-| Bóveda | Lev. máx actual → propuesto | Clear | Clear esperado |
-|---|---|---|---|
-| The Till | 2× → 50× | 1.00× | ~49 % (moneda al aire, tutorial) |
-| The Fuse | 5× → 200× | 1.05× | ~27 % |
-| The Fog | 8× → 200× | 1.05× | ~27 % |
-| The Leak | 8× → 200× | 1.05× | ~23 % |
-| The Auditor | 20× → 200× | 1.10× | ~12 % |
-| The Forge | 20× → 200× (y chips 10/25/100/200) | 1.00× | ~50 % |
+| Bóveda | Lev. máx | Clear | Clear (chip máximo, `target`) | Clear (chip aleatorio, `active`) | p95 loot | EV |
+|---|---|---|---|---|---|---|
+| The Till | 50× (chips 10/25/50) | 1.00× | 72.4 % | 49.6 % | 1.033× | 1.000× |
+| The Fuse | 200× (chips 50/100/200) | 1.05× | 33.0 % | 12.9 % | 1.092× | 1.000× |
+| The Fog | 200× (chips 50/100/200) | 1.05× | 37.3 % | 12.7 % | 1.087× | 1.000× |
+| The Leak | 200× (chips 50/100/200) | 1.05× | 29.5 % | 9.5 % | 1.072× | 1.000× |
+| The Auditor | 200× (chips 50/100/200) | 1.10× | 14.2 % | 4.6 % | 1.096× | 1.000× |
+| The Forge | 200× (chips 50/100/200) | 1.00× | ~50–70 % | ~50 % | — | 1.000× |
 
-Requiere: `update_vault` on-chain (autoridad admin), tabla de `lib/vaults.ts`, chips de leverage y `parity.test.ts`. La house tiene 4.09 SOL en devnet: un clear de 3.00× sobre 0.02 SOL son 0.06 SOL, sin problema.
+Lecturas:
+
+- **El boss ya es un boss**: 12–14 % de clears a 200× fijo (4.6 % si se elige leverage al azar). Fuse/Fog/Leak ~23–27 % a chip máximo. Till ~50–72 % (es cara o cruz más banco del clear, tutorial).
+- **Los caps y el first-clear bonus ya se tocan**: p95 del loot entre 1.07× y 1.15×, con 200× un movimiento de 0.1 % de precio mueve ±20 % del loot. Las liquidaciones totales siguen raras (hace falta 1/lev = 0.5 % de precio en 1–2 min); la tensión viene de la severidad de cada movimiento y del reloj (`greedy` = 100 % locked).
+- **EV sigue en 1.000×** (la casa no cobra rake; su edge es que el jugador paga el reloj y la avaricia).
+- Verificado end-to-end en devnet con el nuevo binario: `e2e-devnet.mts` abrió The Till a 50×, cerró en 57.2450, equity 1034.22, payout 0.010342 SOL == fórmula (±0) y `cleared=true`.
+
+### Cómo se verificó
+
+```bash
+cargo test --manifest-path programs/the-vault/Cargo.toml   # 9 + 29 tests
+cd web && npm test && npx tsc --noEmit                      # 18 tests, paridad
+node scripts/e2e-devnet.mts                                  # run real a 50×, payout ±0
+node scripts/tune.mts --runs 10000                           # tabla post-cambio
+```

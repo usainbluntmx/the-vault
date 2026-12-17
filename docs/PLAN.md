@@ -103,12 +103,12 @@ Off-chain (Postgres): `users` (wallet custodial cifrada, password hash), `sessio
 
 | id | Nombre | Activo | Duración | Costo/orden | Lev. máx | Modificador | Entrada | Tope | Clear |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | **The Till** | SOL | 90 s | 5 s | 2× | — | 0.01 SOL | 1.10× | 1.00× |
-| 1 | **The Fuse** | SOL | 70 s | 10 s | 5× | — | 0.01 SOL | 1.50× | 1.05× |
-| 2 | **The Fog** | BTC | 100 s | 6 s | 8× | `HIDDEN_LOOT` | 0.01 SOL | 2.00× | 1.05× |
-| 3 | **The Leak** | ETH | 90 s | 5 s | 8× | `HOLD_DRAIN` | 0.02 SOL | 2.00× | 1.05× |
-| 4 | **The Auditor** | SOL | 80 s | 8 s | 20× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.02 SOL | 3.00× | 1.10× |
-| 5 | **The Forge** | SOL | 30–180 s (eliges) | 5 s | 20× | `CUSTOM` (lev. 1/2/5/10/20, entrada 0.01/0.02/0.05) | eliges | 2.00× | 1.00× |
+| 0 | **The Till** | SOL | 90 s | 5 s | 50× | — | 0.01 SOL | 1.10× | 1.00× |
+| 1 | **The Fuse** | SOL | 70 s | 10 s | 200× | — | 0.01 SOL | 1.50× | 1.05× |
+| 2 | **The Fog** | BTC | 100 s | 6 s | 200× | `HIDDEN_LOOT` | 0.01 SOL | 2.00× | 1.05× |
+| 3 | **The Leak** | ETH | 90 s | 5 s | 200× | `HOLD_DRAIN` | 0.02 SOL | 2.00× | 1.05× |
+| 4 | **The Auditor** | SOL | 80 s | 8 s | 200× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.02 SOL | 3.00× | 1.10× |
+| 5 | **The Forge** | SOL | 30–180 s (eliges) | 5 s | 200× | `CUSTOM` (lev. 50/100/200, entrada 0.01/0.02/0.05) | eliges | 2.00× | 1.00× |
 | 6 | **The Bell** | — | — | — | — | teaser | — | — | — |
 
 Cada una enseña un verbo: operar gasta reloj → pocas decisiones → estimar sin ver → salir → todo junto → tú decides.
@@ -171,7 +171,7 @@ Detalle completo en `docs/UI.md`.
 - [x] La pantalla RUN no tiene más de 8 palabras de copy fuera de números.
 - [x] El mapa muestra 5 nodos jugables + Forge + 1 bloqueado.
 - [x] `pnpm build`, `tsc --noEmit` y `npm test` en verde (18 tests).
-- [ ] Probabilidad de clear por bóveda medida con simulador (objetivo: boss ≥ 5% de clears, Till ≥ 60%).
+- [x] Probabilidad de clear por bóveda medida con simulador y retune aplicado (ver `docs/TUNING.md`: boss 12–14 %, Fuse/Fog/Leak 23–33 %, Till 50–72 % a chip máximo).
 - [ ] Video de 40–60 s con una run ganada y una perdida.
 
 ---
@@ -202,7 +202,7 @@ y el pipeline de deploy en Dokploy.
 ## 12. Pendientes (backlog priorizado)
 
 ### P0 — para cerrar devnet / demo
-1. **Simulador de tuning:** 10k runs por bóveda con el motor real (`lib/game.ts` o Rust) y precio simulado; reportar % clears, mediana de loot, % liquidaciones. Ajustar params con datos, no a ojo (re-init/update_vault).
+1. ~~**Simulador de tuning**~~ — hecho (`lib/sim.ts`, `scripts/tune.mts`, `docs/TUNING.md`); retune aplicado: leverage 50× Till / 200× Fuse-Fog-Leak-Auditor-Forge, `MAX_LEVERAGE` 250.
 2. **Verificación de la house:** ≥ 2 SOL en devnet y confirmar que un clear máximo (3× entrada en Auditor) paga sin `HouseUnderfunded`.
 3. **Prueba en device real (iOS + Android):** PWA instalada, share card nativa, safe areas, teclado en auth.
 4. **Video demo 40–60 s** (una run ganada y una perdida).

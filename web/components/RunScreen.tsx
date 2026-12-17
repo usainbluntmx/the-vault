@@ -83,7 +83,9 @@ export default function RunScreen({
   const busy = pending !== null;
   const [askExit, setAskExit] = useState(false);
   const options = leverageOptionsFor(run.maxLeverage);
-  const [leverage, setLeverage] = useState(options[0]);
+  // Default to the top chip: with real price volatility, low leverage
+  // cannot move the loot enough to clear anything.
+  const [leverage, setLeverage] = useState(options[options.length - 1]);
 
   const shownPrice = useSmoothValue(price);
   const prevPrice = useRef(price);

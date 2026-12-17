@@ -28,7 +28,7 @@ pub fn is_allowed_feed(feed: &Pubkey) -> bool {
 }
 
 /// Leverage is 1..=MAX_LEVERAGE
-pub const MAX_LEVERAGE: u8 = 20;
+pub const MAX_LEVERAGE: u8 = 250;
 
 /// Vault modifiers. Data, not code: a new combination is a new row.
 /// HIDDEN_LOOT: the HUD does not render equity, only the price.

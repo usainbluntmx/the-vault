@@ -39,7 +39,7 @@ export const MOD_HOLD_DRAIN = 1 << 1;
 export const MOD_CUSTOM = 1 << 2;
 
 /** CUSTOM vault (id 5) choices. The program bounds these ranges too. */
-export const CUSTOM_LEVERAGES = [1, 2, 5, 10, 20] as const;
+export const CUSTOM_LEVERAGES = [50, 100, 200] as const;
 export const CUSTOM_ENTRIES = [10_000_000, 20_000_000, 50_000_000] as const;
 export const CUSTOM_DURATIONS = [30, 60, 90, 120, 180] as const;
 
@@ -76,7 +76,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 1,
     duration: 90,
     cost: 5,
-    leverage: 2,
+    leverage: 50,
     entryLamports: 10_000_000,
     capBps: 11_000,
     clearBps: 10_000,
@@ -95,7 +95,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 1,
     duration: 70,
     cost: 10,
-    leverage: 5,
+    leverage: 200,
     entryLamports: 10_000_000,
     capBps: 15_000,
     clearBps: 10_500,
@@ -114,7 +114,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 2,
     duration: 100,
     cost: 6,
-    leverage: 8,
+    leverage: 200,
     entryLamports: 10_000_000,
     capBps: 20_000,
     clearBps: 10_500,
@@ -134,7 +134,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 2,
     duration: 90,
     cost: 5,
-    leverage: 8,
+    leverage: 200,
     entryLamports: 20_000_000,
     capBps: 20_000,
     clearBps: 10_500,
@@ -154,7 +154,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 3,
     duration: 80,
     cost: 8,
-    leverage: 20,
+    leverage: 200,
     entryLamports: 20_000_000,
     capBps: 30_000,
     clearBps: 11_000,
@@ -175,7 +175,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 3,
     duration: 60,
     cost: 5,
-    leverage: 20,
+    leverage: 200,
     entryLamports: 10_000_000,
     capBps: 20_000,
     clearBps: 10_000,
@@ -219,7 +219,8 @@ export function leverageOptionsFor(max: number): number[] {
   if (max <= 5) return [1, 2, 3, 5];
   if (max <= 8) return [2, 5, 8];
   if (max <= 10) return [2, 5, 10];
-  return [2, 5, 10, max];
+  if (max <= 50) return [10, 25, max];
+  return [50, 100, max];
 }
 
 export function leverageOptions(vault: Vault): number[] {

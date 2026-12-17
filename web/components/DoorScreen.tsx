@@ -34,7 +34,7 @@ export default function DoorScreen({
   busy = false,
 }: Props) {
   const isCustom = Boolean(vault.custom);
-  const [lev, setLev] = useState<number>(CUSTOM_LEVERAGES[0]);
+  const [lev, setLev] = useState<number>(CUSTOM_LEVERAGES[CUSTOM_LEVERAGES.length - 1]);
   const [entry, setEntry] = useState<number>(CUSTOM_ENTRIES[0]);
   const [dur, setDur] = useState<number>(CUSTOM_DURATIONS[1]);
 
