@@ -34,11 +34,19 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return dk.length === expected.length && timingSafeEqual(dk, expected);
 }
 
-/** 32-byte key from the server master secret (VAULT_MASTER_KEY). */
+let cachedKey: Buffer | null = null;
+
+/** 32-byte key from the server master secret (VAULT_MASTER_KEY, base64). */
 function masterKey(): Buffer {
-  const raw = process.env.VAULT_MASTER_KEY;
+  if (cachedKey) return cachedKey;
+  const raw = process.env.VAULT_MASTER_KEY?.trim();
   if (!raw) throw new Error("VAULT_MASTER_KEY is not set");
-  return createHash("sha256").update(raw).digest();
+  const key = Buffer.from(raw, "base64");
+  if (key.length !== 32) {
+    throw new Error(`VAULT_MASTER_KEY must be 32 bytes in base64 (got ${key.length} bytes)`);
+  }
+  cachedKey = key;
+  return key;
 }
 
 /** AES-256-GCM. Format: base64(iv[12] | tag[16] | ciphertext). */

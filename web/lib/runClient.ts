@@ -1,9 +1,9 @@
 "use client";
 
-import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { MAGIC_CONTEXT_ID, MAGIC_PROGRAM_ID } from "@magicblock-labs/ephemeral-rollups-sdk";
 import { api, ApiError } from "./api";
-import { FEEDS, IDL, readPriceAt, readPriceLive } from "./program";
+import { FEEDS, IDL, baseConnection, readPriceAt, readPriceLive } from "./program";
 import type { CustomConfig, Vault } from "./vaults";
 
 export { ApiError };
@@ -47,6 +47,10 @@ export type RunView = {
   clearBps: number;
   maxLeverage: number;
   modifiers: number;
+  /** Base tx that created + delegated the run (explorer proof). */
+  startSig?: string;
+  /** ER tx signatures of the orders placed in this run (explorer proof). */
+  orderSigs?: string[];
 };
 
 function sessionProgram(connection: Connection, session: Keypair): any {
@@ -129,11 +133,14 @@ export async function startLiveRun(
   custom?: CustomConfig,
 ): Promise<RunView> {
   const session = Keypair.generate();
-  const started = await api<{ nonce: string; run: string; erUrl: string }>("/api/run/start", {
-    vaultId: vault.id,
-    session: session.publicKey.toBase58(),
-    ...(custom ? { custom } : {}),
-  });
+  const started = await api<{ nonce: string; run: string; erUrl: string; sigStart?: string }>(
+    "/api/run/start",
+    {
+      vaultId: vault.id,
+      session: session.publicKey.toBase58(),
+      ...(custom ? { custom } : {}),
+    },
+  );
   const base = {
     vaultId: vault.id,
     nonce: started.nonce,
@@ -142,6 +149,8 @@ export async function startLiveRun(
     session,
     player,
     feed: FEEDS[vault.asset].address,
+    startSig: started.sigStart,
+    orderSigs: [] as string[],
   };
   const view = await fetchRunView(base);
   saveRun(view);
@@ -203,7 +212,7 @@ export async function refreshRunView(ctx: RunView): Promise<RunView> {
 export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Promise<RunView> {
   const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
-  await sendEr(
+  const sig = await sendEr(
     er,
     ctx.session,
     program.methods.openPosition(new anchor.BN(ctx.nonce), side, leverage).accounts({
@@ -212,7 +221,7 @@ export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Pr
       feed: ctx.feed,
     }),
   );
-  const view = await fetchRunView(ctx);
+  const view = { ...(await fetchRunView(ctx)), orderSigs: [...(ctx.orderSigs ?? []), sig] };
   saveRun(view);
   return view;
 }
@@ -220,7 +229,7 @@ export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Pr
 export async function liveClose(ctx: RunView): Promise<RunView> {
   const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
-  await sendEr(
+  const sig = await sendEr(
     er,
     ctx.session,
     program.methods.closePosition(new anchor.BN(ctx.nonce)).accounts({
@@ -229,7 +238,7 @@ export async function liveClose(ctx: RunView): Promise<RunView> {
       feed: ctx.feed,
     }),
   );
-  const view = await fetchRunView(ctx);
+  const view = { ...(await fetchRunView(ctx)), orderSigs: [...(ctx.orderSigs ?? []), sig] };
   saveRun(view);
   return view;
 }
@@ -263,6 +272,8 @@ export type SettleResult = {
   runs: number;
   status: string;
   equity: number;
+  /** ER signatures of the closing order / lockdown, for the explorer proof. */
+  erSigs?: string[];
 };
 
 /** Extract: the client builds + signs the ER tx, the API adds the player signature. */
@@ -281,14 +292,15 @@ export async function liveExtract(ctx: RunView): Promise<SettleResult> {
   tx.feePayer = ctx.session.publicKey;
   tx.recentBlockhash = (await er.getLatestBlockhash("confirmed")).blockhash;
   tx.partialSign(ctx.session);
-  await api<{ sig: string }>("/api/run/extract", {
+  const got = await api<{ sig: string }>("/api/run/extract", {
     nonce: ctx.nonce,
     tx: tx.serialize({ requireAllSignatures: false }).toString("base64"),
   });
   await commitRun(ctx);
   const settled = await api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
+  void refundSession(ctx);
   clearRun();
-  return settled;
+  return { ...settled, erSigs: [...(ctx.orderSigs ?? []), got.sig] };
 }
 
 /**
@@ -315,6 +327,7 @@ export async function liveResume(ctx: RunView): Promise<SettleResult | null> {
     // Already committed/undelegated.
   }
   const settled = await api<SettleResult>("/api/run/settle", { nonce: view.nonce });
+  void refundSession(view);
   clearRun();
   return settled;
 }
@@ -323,7 +336,7 @@ export async function liveResume(ctx: RunView): Promise<SettleResult | null> {
 export async function liveLockdown(ctx: RunView): Promise<SettleResult> {
   const er = erConnection(ctx.erUrl);
   const program = sessionProgram(er, ctx.session);
-  await sendEr(
+  const sig = await sendEr(
     er,
     ctx.session,
     program.methods.lockdown(new anchor.BN(ctx.nonce)).accounts({
@@ -333,8 +346,36 @@ export async function liveLockdown(ctx: RunView): Promise<SettleResult> {
   );
   await commitRun(ctx);
   const settled = await api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
+  void refundSession(ctx);
   clearRun();
-  return settled;
+  return { ...settled, erSigs: [...(ctx.orderSigs ?? []), sig] };
+}
+
+/**
+ * The session key is funded once per run and never used again after settle:
+ * send what is left back to the player so a run does not silently burn the
+ * session rent+fee (~0.002 SOL) out of the entry.
+ */
+async function refundSession(ctx: RunView): Promise<void> {
+  try {
+    const base = baseConnection();
+    const lamports = await base.getBalance(ctx.session.publicKey, "confirmed");
+    const fee = 5_000;
+    if (lamports <= fee) return;
+    const tx = new Transaction().add(
+      SystemProgram.transfer({
+        fromPubkey: ctx.session.publicKey,
+        toPubkey: new PublicKey(ctx.player),
+        lamports: lamports - fee,
+      }),
+    );
+    tx.feePayer = ctx.session.publicKey;
+    tx.recentBlockhash = (await base.getLatestBlockhash("confirmed")).blockhash;
+    tx.sign(ctx.session);
+    await base.sendRawTransaction(tx.serialize(), { skipPreflight: true });
+  } catch {
+    /* best effort: the run already settled */
+  }
 }
 
 export async function readLivePrice(asset: string, erUrl?: string): Promise<number | null> {

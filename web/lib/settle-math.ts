@@ -17,7 +17,12 @@ export function payoutLamports(
   return raw < cap ? raw : cap;
 }
 
-/** `cleared = equity * 10_000 >= bankroll * clear_bps`. */
-export function clearsVault(equity: bigint, bankroll: bigint, clearBps: number): boolean {
-  return equity * 10_000n >= bankroll * BigInt(clearBps);
+/** `cleared = extracted && trades > 0 && equity * 10_000 >= bankroll * clear_bps`. */
+export function clearsVault(
+  equity: bigint,
+  bankroll: bigint,
+  clearBps: number,
+  trades = 0,
+): boolean {
+  return trades > 0 && equity * 10_000n >= bankroll * BigInt(clearBps);
 }

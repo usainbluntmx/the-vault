@@ -198,6 +198,8 @@ pub mod the_vault {
     pub fn start_run(ctx: Context<StartRun>, vault_id: u8, _nonce: u64) -> Result<()> {
         let vault = &ctx.accounts.vault;
         require!(vault.id == vault_id, VaultError::BadVaultId);
+        // A CUSTOM vault is only reachable through `start_run_custom` (progression checked).
+        require!(vault.modifiers & M_CUSTOM == 0, VaultError::InvalidParam);
         require_keys_neq!(
             ctx.accounts.player.key(),
             ctx.accounts.session.key(),
@@ -228,6 +230,11 @@ pub mod the_vault {
             ),
             vault.entry_fee,
         )?;
+        require!(
+            ctx.accounts.house.lamports()
+                >= house_reserve(vault.entry_fee, vault.payout_cap_bps)?,
+            VaultError::HouseUnderfunded
+        );
 
         let now = Clock::get()?.unix_timestamp;
         let run = &mut ctx.accounts.run;
@@ -328,6 +335,11 @@ pub mod the_vault {
             ),
             entry_fee,
         )?;
+        require!(
+            ctx.accounts.house.lamports()
+                >= house_reserve(entry_fee, vault.payout_cap_bps)?,
+            VaultError::HouseUnderfunded
+        );
 
         let now = Clock::get()?.unix_timestamp;
         let run = &mut ctx.accounts.run;
@@ -477,9 +489,35 @@ pub mod the_vault {
             require!(run.status == RunStatus::Open, VaultError::RunNotOpen);
             require!(now < run.deadline, VaultError::Locked);
 
+            // Extracting with a position open auto-closes it, and an auto-close
+            // is still an order: it burns the trade cost and the hold drain,
+            // exactly like `close_position`. If that runs the clock out, the
+            // vault locks.
             if run.side != 0 {
+                let held = now.saturating_sub(run.entry_ts).max(0);
                 let price = read_price(&ctx.accounts.feed, &run.feed, now)?;
                 run.close_at(price)?;
+                run.trades = run.trades.saturating_add(1);
+                let cost = run.trade_cost_secs;
+                run.burn(cost)?;
+                if run.modifiers & M_HOLD_DRAIN != 0 {
+                    let drain = held
+                        .checked_mul(run.hold_drain_secs)
+                        .ok_or(VaultError::MathOverflow)?;
+                    run.burn(drain)?;
+                }
+                if now >= run.deadline {
+                    run.status = RunStatus::Locked;
+                    run.equity_at_end = 0;
+                    run.side = 0;
+                    run.notional = 0;
+                    run.entry_price = 0;
+                    emit!(Locked {
+                        run: run.key(),
+                        by_time: true,
+                    });
+                    return Ok(());
+                }
             }
             let equity = run.equity_now();
             run.equity_at_end = equity.min(i64::MAX as i128) as i64;
@@ -579,7 +617,10 @@ pub mod the_vault {
             0
         };
 
+        // A clear requires at least one order: extracting without trading is
+        // not playing the vault (and must not farm the first-clear bonus).
         let cleared = run.status == RunStatus::Extracted
+            && run.trades > 0
             && (run.equity_at_end as u128) * 10_000
                 >= (run.bankroll as u128) * (run.clear_bps as u128);
         let idx = run.vault_id as usize;
@@ -599,8 +640,12 @@ pub mod the_vault {
         let total = payout.checked_add(bonus).ok_or(VaultError::MathOverflow)?;
 
         if total > 0 {
+            // Keep the house rent-exempt after paying: otherwise the transfer
+            // leaves a dust account and the payout fails with a different error.
+            let rent = Rent::get()?.minimum_balance(0);
+            let needed = total.checked_add(rent).ok_or(VaultError::MathOverflow)?;
             require!(
-                ctx.accounts.house.lamports() >= total,
+                ctx.accounts.house.lamports() >= needed,
                 VaultError::HouseUnderfunded
             );
             let ix = system_instruction::transfer(
@@ -644,6 +689,25 @@ pub mod the_vault {
         });
         Ok(())
     }
+}
+
+/// Worst-case lamports the house must be able to pay for one run (capped
+/// payout + first-clear bonus) while staying rent-exempt.
+fn house_reserve(entry_fee: u64, payout_cap_bps: u16) -> Result<u64> {
+    let cap = (entry_fee as u128)
+        .checked_mul(payout_cap_bps as u128)
+        .ok_or(VaultError::MathOverflow)?
+        / 10_000;
+    let bonus = (entry_fee as u128)
+        .checked_mul(CLEAR_BONUS_MULT as u128)
+        .ok_or(VaultError::MathOverflow)?;
+    let rent = Rent::get()?.minimum_balance(0) as u128;
+    let total = cap
+        .checked_add(bonus)
+        .and_then(|v| v.checked_add(rent))
+        .ok_or(VaultError::MathOverflow)?;
+    require!(total <= u64::MAX as u128, VaultError::MathOverflow);
+    Ok(total as u64)
 }
 
 /* ------------------------------------------------------------------ contexts */

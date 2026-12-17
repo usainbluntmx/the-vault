@@ -38,8 +38,18 @@ pub const M_HOLD_DRAIN: u8 = 1 << 1;
 /// CUSTOM: the player picks leverage, entry fee and clock length at start_run_custom.
 pub const M_CUSTOM: u8 = 1 << 2;
 
-/// Maximum accepted age of an oracle update, in seconds.
-pub const MAX_PRICE_AGE_SECS: i64 = 120;
+/// Maximum accepted age of an oracle update, in seconds. The oracle pushes
+/// every 50-200 ms inside the ER, so a 10 s window already means "the pusher
+/// stopped"; a wider one would let a bot trade on a stale price.
+pub const MAX_PRICE_AGE_SECS: i64 = 10;
+
+/// MagicBlock oracle program that owns every whitelisted feed account.
+pub const ORACLE_PROGRAM_ID: Pubkey = pubkey!("PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd");
+
+/// All whitelisted feeds publish with exponent -8. The exponent field inside
+/// the account always reports +8 per MagicBlock docs, so the real scale is
+/// fixed here instead of read from the account.
+pub const PRICE_EXPONENT: i32 = -8;
 
 /// Oracle price feed account layout (PriceUpdateV3, Borsh):
 ///   0..8    discriminator

@@ -1,9 +1,70 @@
 # THE VAULT
 
-A solo extraction game on Solana + MagicBlock. Every order burns clock; the loot
-is only yours if you extract before the vault closes.
+**Play it live:** https://the-vault.zerotwolabs.xyz — devnet only, test funds, no real money.
+**Demo video:** <!-- TODO: paste the 2-3 min Pitch & Demo link here before submitting -->
 
-**Status (Dec 15, 23:40 CET): playable end-to-end on devnet.** The lifecycle
+A 90-second extraction game on live Pyth prices. Pay an entry, trade LONG/SHORT
+against the real SOL/BTC/ETH price **inside a MagicBlock Ephemeral Rollup**; every
+order burns seconds off the clock, and you only keep the loot if you hit
+**EXTRACT** before the vault locks. Clock hits 0 or you get liquidated → LOCKDOWN,
+payout 0.
+
+## Try it in 60 seconds
+
+1. Open https://the-vault.zerotwolabs.xyz/play and sign up (email + password, any
+   email works — it creates a custodial devnet wallet and funds it with 0.1 SOL
+   from the faucet automatically).
+2. Pick **The Till** (90 s, 2× max leverage, 0.01 SOL entry) and hit ENTER.
+3. Tap **LONG** at 2×. Watch the clock drop by 5 s and the price tick live from
+   the rollup.
+4. Tap **EXTRACT** before the bar empties. The result screen shows the payout,
+   the NET, and the on-chain proof (start + delegate tx, order tx, settle tx).
+5. Want pain? **The Fog** hides your loot while a position is open; **The Leak**
+   charges time for holding; **The Auditor** stacks both; **The Forge** (after
+   clearing The Auditor) lets you pick leverage, entry and clock length.
+
+## How the round works
+
+```
+BASE (Solana devnet)                      EPHEMERAL ROLLUP (MagicBlock)
+─────────────────────                     ──────────────────────────────
+start_run  ─┐  entry paid to House        open_position  ─┐ price from Pyth
+            ├─ ONE tx (create + delegate) close_position ─┘ Lazer inside the ER;
+delegate_run┘  → Run lives in the ER          extract / lockdown   each order burns clock
+                                              │
+                                              └─ commit_run (commit + undelegate)
+                                                       │
+settle  ←────────────────────────────────────────────────┘  permissionless crank:
+pay from House to run.player, write PlayerProgress, close Run
+```
+
+## MagicBlock usage
+
+| Product | How The Vault uses it |
+|---|---|
+| Ephemeral Rollups | `Run` is delegated to the ER before the first order; every game instruction (`open_position`, `close_position`, `extract`, `lockdown`) executes there (~10 ms, zero fees, no wallet popups). |
+| Router | The ER endpoint is discovered at runtime from `devnet-router.magicblock.app` (`getDelegationStatus`), never hardcoded. |
+| Pricing Oracle (Pyth Lazer) | SOL/BTC/ETH feeds are read **inside the ER** on every price-sensitive instruction; owner (`PriCems…`), address, freshness (≤ 10 s) and price > 0 are checked on chain. |
+| Commit + undelegate | `commit_run` uses `MagicIntentBundleBuilder::commit_and_undelegate` as a separate instruction (the ER rejects a state write + magic-program CPI in the same ix: `ExternalAccountDataModified`). |
+| Session keys | The browser holds an ephemeral session key per run that can open/close/lockdown that single run; it can never extract or receive the payout. |
+| Permissionless lifecycle | `settle` (and `lockdown`/`commit_run` after the deadline) can be cranked by anyone; payouts always go to `run.player`. The server sweeps abandoned runs. |
+
+## On-chain addresses (devnet)
+
+- **Program:** `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1`
+- **House PDA:** `EbSMvCR3UfxKTGgRMTmVSA8V7Q4XmPHJ2sMdwZKUPxmo`
+- **Vault PDAs:** The Till `EfVJgiRcuPMAeJk9ztpM2E92oc1ztUYxS2oocSpoVFMx` · The Fuse `91dJmYziwM1Z27sMUjiqweXVJZE7wMDfC6VnoYCb8oS2` · The Fog `3TsnhCkQgb8jaJ8pqiZBTtPwhPaLkuwZmpC2HtDhN9mg` · The Leak `BNQYiWFVa1f1KQVoWokqdp5u93PiJrmBGPBAiv6Wne3p` · The Auditor `151BJ7Y1nD1ZKQF4spHQb9uLniSWHrFEXhaXnhNqhsR` · The Forge `4uJ38sSCzBNogfpiTnav1AdhJcuQvf9kRAvH74LojLzs`
+
+**Example complete run (The Till, 17 Dec 2026):**
+- start_run + delegate_run (base): `3YfS2r9YYM6eJuoh74JbMP5KLELW7B6963eE6UkD9RMMb86uCTMqcM1pxHVF566JNiASaM36JnYjz9D51cyRTrND`
+- open_position (ER): `3nzzBqgcRGce95vAsabriXSVm7rs6xZTcv7Bv8wiTqG8bo1yzMYjyLsuBJraro3rzPbLUyeSrwQ3hopmLHPV2LhY`
+- close_position (ER): `3RGytiZ6AMajV2BvKmYXtkAgLHu3q2FEXtKLR1cJqpyaoyUEtRf9ofFFDNDscqfnHVsmKaJgksqgsryMyYLp4dub`
+- extract (ER): `3croaQTBF4BaYHZw9hjogkPBMzfxj8JgkTLRh6QebPzrri8ZdKgQ9FpusTcxLSfHsNDwWSXXeb5BXiSXmXy839tK`
+- commit_run (ER): `XDBCeNirXLg9F6f97xFUnA9PVWtNxDu8XNs7AUq98jdcBCRVcGwFuP2Tcg33HHY1ufNPPJc1RUUANYMa7F6TSLH`
+- settle (base): `VsxRuSoCaVyNxwhQqGozTmkMqdUbNQRqHNLvcRWZrcfQidnYdfStpY6UvdA6uu8GjT2QGPr7Q5Zr8JofmNVCAd4`
+- base txs are on [explorer.solana.com (devnet)](https://explorer.solana.com/address/99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1?cluster=devnet); ER txs are executed by the MagicBlock validator (the ER endpoint for an account is returned by the router).
+
+**Status (Dec 17, 2026): playable end-to-end on devnet.** The lifecycle
 `start_run → delegate_run → ER open/close → extract → commit_run → settle` is
 verified on devnet and the payout matches the formula to the lamport; `lockdown`
 pays 0. The web client creates a custodial devnet wallet from email + password,
@@ -163,8 +224,8 @@ Dokploy (Docker Compose) — env values live in `~/.config/solana/the-vault-env.
 
 ## Built at Solana Blitz v11
 
-El motor (reloj, PnL, extract/lockdown, delegación ER) se prototipó localmente
-antes del evento para validar el stack. El repo del evento se creó el 15 dic y
-el código se portó desde ese prototipo. Lo construido durante la semana: deploy
-en devnet, `commit_run`, E2E verificado, mapa, cinco bóvedas, UI móvil, PWA,
-cuentas custodiales con faucet y el pipeline de deploy en Dokploy.
+The engine (clock, PnL, extract/lockdown, ER delegation) was prototyped locally
+before the event to validate the stack. The event repo was created on Dec 15 and
+the code was ported from that prototype. Built during the week: devnet deploy,
+`commit_run`, verified E2E, map, five vaults, mobile UI, PWA, custodial accounts
+with faucet, and the Dokploy deploy pipeline.

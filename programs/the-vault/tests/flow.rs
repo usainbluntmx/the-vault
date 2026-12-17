@@ -248,6 +248,8 @@ fn setup_with(duration_secs: i64, trade_cost_secs: i64) -> H {
     let nonce: u64 = 1;
     let vault = vault_pda(0);
     let house = house_pda();
+    // start_run requires the house to cover the worst-case payout + bonus.
+    svm.airdrop(&house, HOUSE_FUNDS).unwrap();
 
     must(
         &mut svm,
@@ -261,7 +263,6 @@ fn setup_with(duration_secs: i64, trade_cost_secs: i64) -> H {
         start_run_ix(&player.pubkey(), &vault, &session.pubkey(), 0, nonce),
         &[],
     );
-    svm.airdrop(&house, HOUSE_FUNDS).unwrap();
 
     let run = run_pda(&player.pubkey(), nonce);
     H {
@@ -321,12 +322,50 @@ fn write_feed(h: &mut H, price_1e9: u64, publish_time: i64) {
     let mut acc = h.svm.get_account(&h.player.pubkey()).unwrap();
     acc.lamports = 1_000_000;
     acc.data = data;
-    acc.owner = system_program::ID;
+    acc.owner = ORACLE_PROGRAM_ID;
     acc.executable = false;
     h.svm.set_account(h.feed, acc).unwrap();
 }
 
 /* ---------------------------------- tests --------------------------------- */
+
+fn extract_ix(player: &Pubkey, payer: &Pubkey, run: &Pubkey, feed: &Pubkey, nonce: u64) -> Instruction {
+    Instruction {
+        program_id: the_vault::ID,
+        accounts: the_vault::accounts::ExtractCtx {
+            payer: *payer,
+            player: *player,
+            run: *run,
+            feed: *feed,
+        }
+        .to_account_metas(None),
+        data: the_vault::instruction::Extract { _nonce: nonce }.data(),
+    }
+}
+
+fn lockdown_ix(payer: &Pubkey, player: &Pubkey, nonce: u64) -> Instruction {
+    Instruction {
+        program_id: the_vault::ID,
+        accounts: the_vault::accounts::LockdownCtx {
+            payer: *payer,
+            run: run_pda(player, nonce),
+        }
+        .to_account_metas(None),
+        data: the_vault::instruction::Lockdown { _nonce: nonce }.data(),
+    }
+}
+
+fn update_vault_ix(authority: &Pubkey, vault: &Pubkey, p: VaultParams) -> Instruction {
+    Instruction {
+        program_id: the_vault::ID,
+        accounts: the_vault::accounts::UpdateVault {
+            authority: *authority,
+            vault: *vault,
+        }
+        .to_account_metas(None),
+        data: the_vault::instruction::UpdateVault { params: p }.data(),
+    }
+}
 
 #[test]
 fn init_vault_stores_the_config() {
@@ -433,6 +472,7 @@ fn settle_above_clear_pays_the_cap_and_marks_progress() {
     force_run(&mut h, |r| {
         r.status = RunStatus::Extracted;
         r.equity_at_end = 1_200 * FIXED as i64; // 12x entry-equivalent, capped at 1.10x
+        r.trades = 1;
     });
 
     must(&mut h.svm, &h.player, settle_ix(&h.player.pubkey(), h.nonce), &[]);
@@ -463,6 +503,7 @@ fn first_clear_bonus_is_paid_once() {
     force_run(&mut h, |r| {
         r.status = RunStatus::Extracted;
         r.equity_at_end = 1_200 * FIXED as i64;
+        r.trades = 1;
     });
     let before_first = h.svm.get_balance(&h.house).unwrap();
     must(&mut h.svm, &h.player, settle_ix(&h.player.pubkey(), h.nonce), &[]);
@@ -487,6 +528,7 @@ fn first_clear_bonus_is_paid_once() {
         let mut run = Run::try_deserialize(&mut &acc.data[..]).unwrap();
         run.status = RunStatus::Extracted;
         run.equity_at_end = 1_200 * FIXED as i64;
+        run.trades = 1;
         let mut buf = Vec::new();
         run.try_serialize(&mut buf).unwrap();
         acc.data = buf;
@@ -648,6 +690,7 @@ fn settle_can_be_cranked_by_a_stranger_and_pays_the_player() {
     force_run(&mut h, |r| {
         r.status = RunStatus::Extracted;
         r.equity_at_end = 1_100 * FIXED as i64;
+        r.trades = 1;
     });
     let player_before = h.svm.get_balance(&h.player.pubkey()).unwrap();
     let house_before = h.svm.get_balance(&h.house).unwrap();
@@ -712,7 +755,7 @@ fn read_price_enforces_freshness_and_identity() {
     use the_vault::state::read_price;
 
     let key = Pubkey::new_unique();
-    let owner = system_program::ID;
+    let owner = ORACLE_PROGRAM_ID;
     let mut lamports = 1u64;
     let price = 100 * FIXED;
     let raw = (price / 10) as i64;
@@ -781,4 +824,198 @@ fn two_orders_can_run_the_clock_dead() {
 
     let again = open_ix(&h.session.pubkey(), &h.run, &h.feed, h.nonce, 1, 1);
     must_fail(&mut h.svm, &h.player, again, &[&h.session], "order after the deadline");
+}
+/* ----------------------- review fixes: A1, A2, A3 ------------------------ */
+
+#[test]
+fn extract_without_trades_pays_but_does_not_clear() {
+    let mut h = setup();
+    // 10_000 bps clear vault: equity == bankroll would clear if no trade is required.
+    let mut p = params(h.feed, 60, 5);
+    p.clear_bps = 10_000;
+    // vault 0 is already initialised, use vault 2 (testing feature skips the feed list)
+    must(&mut h.svm, &h.player, init_vault_ix(&h.player.pubkey(), 2, p), &[]);
+    let v2 = vault_pda(2);
+    let nonce = 3u64;
+    must(
+        &mut h.svm,
+        &h.player,
+        start_run_ix(&h.player.pubkey(), &v2, &h.session.pubkey(), 2, nonce),
+        &[],
+    );
+    let run2 = run_pda(&h.player.pubkey(), nonce);
+    {
+        let mut acc = h.svm.get_account(&run2).unwrap();
+        let mut r = Run::try_deserialize(&mut &acc.data[..]).unwrap();
+        r.status = RunStatus::Extracted;
+        r.equity_at_end = 1_000 * FIXED as i64; // flat, zero trades
+        r.trades = 0;
+        let mut buf = Vec::new();
+        r.try_serialize(&mut buf).unwrap();
+        acc.data = buf;
+        h.svm.set_account(run2, acc).unwrap();
+    }
+    let house_before = h.svm.get_balance(&h.house).unwrap();
+    must(&mut h.svm, &h.player, settle_ix(&h.player.pubkey(), nonce), &[]);
+    let house_after = h.svm.get_balance(&h.house).unwrap();
+    // 1.00x payout, no first-clear bonus (2 * 0.01 SOL)
+    assert_eq!(house_before - house_after, ENTRY, "no bonus without a trade");
+    let acc = h.svm.get_account(&progress_pda(&h.player.pubkey())).expect("progress");
+    let prog = PlayerProgress::try_deserialize(&mut &acc.data[..]).unwrap();
+    assert_eq!(prog.cleared & (1 << 2), 0, "no-trade exit must not clear the vault");
+}
+
+#[test]
+fn start_run_cannot_enter_a_custom_vault() {
+    let mut h = setup();
+    let feed = h.feed;
+    let mut p = params(feed, 60, 5);
+    p.modifiers = M_CUSTOM;
+    must(&mut h.svm, &h.player, init_vault_ix(&h.player.pubkey(), 3, p), &[]);
+    let v3 = vault_pda(3);
+    must_fail(
+        &mut h.svm,
+        &h.player,
+        start_run_ix(&h.player.pubkey(), &v3, &h.session.pubkey(), 3, 9),
+        &[],
+        "plain start_run on a CUSTOM vault",
+    );
+}
+
+#[test]
+fn extract_with_open_position_burns_cost_and_drain() {
+    let mut h = setup_with(60, 5);
+    let ts = fresh_ts(&h);
+    write_feed(&mut h, 100 * FIXED, ts);
+    let now = read_run(&h).start_ts;
+    let mut acc = h.svm.get_account(&h.run).unwrap();
+    let mut r = Run::try_deserialize(&mut &acc.data[..]).unwrap();
+    r.status = RunStatus::Open;
+    r.side = 1;
+    r.notional = 5_000 * FIXED;
+    r.entry_price = 100 * FIXED;
+    r.entry_ts = now - 10; // held 10 s
+    r.modifiers = M_HOLD_DRAIN;
+    r.hold_drain_secs = 1;
+    r.deadline = now + 30;
+    r.trades = 1;
+    let mut buf = Vec::new();
+    r.try_serialize(&mut buf).unwrap();
+    acc.data = buf;
+    h.svm.set_account(h.run, acc).unwrap();
+
+    // price +1 %: 5x of 1,000 => +50 credits
+    write_feed(&mut h, 101 * FIXED, ts);
+    let ix = extract_ix(&h.player.pubkey(), &h.session.pubkey(), &h.run, &h.feed, h.nonce);
+    must(&mut h.svm, &h.player, ix, &[&h.session]);
+
+    let r = read_run(&h);
+    assert_eq!(r.status, RunStatus::Extracted);
+    assert_eq!(r.side, 0);
+    assert_eq!(r.realized, 50 * FIXED as i64);
+    assert_eq!(r.trades, 2);
+    // deadline = now + 30 - trade cost 5 - hold drain 10
+    assert_eq!(r.deadline, now + 30 - 5 - 10);
+}
+
+#[test]
+fn extract_with_open_position_locks_when_the_burn_runs_the_clock_out() {
+    let mut h = setup_with(60, 5);
+    let ts = fresh_ts(&h);
+    write_feed(&mut h, 100 * FIXED, ts);
+    let now = read_run(&h).start_ts;
+    let mut acc = h.svm.get_account(&h.run).unwrap();
+    let mut r = Run::try_deserialize(&mut &acc.data[..]).unwrap();
+    r.status = RunStatus::Open;
+    r.side = 1;
+    r.notional = 5_000 * FIXED;
+    r.entry_price = 100 * FIXED;
+    r.entry_ts = now - 40;
+    r.modifiers = M_HOLD_DRAIN;
+    r.hold_drain_secs = 1;
+    r.deadline = now + 20; // less than 40 s of drain
+    r.trades = 1;
+    let mut buf = Vec::new();
+    r.try_serialize(&mut buf).unwrap();
+    acc.data = buf;
+    h.svm.set_account(h.run, acc).unwrap();
+
+    write_feed(&mut h, 101 * FIXED, ts);
+    let ix = extract_ix(&h.player.pubkey(), &h.session.pubkey(), &h.run, &h.feed, h.nonce);
+    must(&mut h.svm, &h.player, ix, &[&h.session]);
+
+    let r = read_run(&h);
+    assert_eq!(r.status, RunStatus::Locked, "the drain ran the clock out");
+    assert_eq!(r.equity_at_end, 0);
+}
+
+#[test]
+fn extract_flat_does_not_burn_clock() {
+    let mut h = setup();
+    let ts = fresh_ts(&h);
+    write_feed(&mut h, 100 * FIXED, ts);
+    let before = read_run(&h).deadline;
+    let ix = extract_ix(&h.player.pubkey(), &h.session.pubkey(), &h.run, &h.feed, h.nonce);
+    must(&mut h.svm, &h.player, ix, &[&h.session]);
+    let r = read_run(&h);
+    assert_eq!(r.status, RunStatus::Extracted);
+    assert_eq!(r.deadline, before, "flat extract charges nothing");
+}
+
+#[test]
+fn lockdown_before_deadline_needs_a_broken_run() {
+    let mut h = setup();
+    // session cannot lock a healthy run with time left
+    let ix = lockdown_ix(&h.session.pubkey(), &h.player.pubkey(), h.nonce);
+    must_fail(&mut h.svm, &h.player, ix.clone(), &[&h.session], "lockdown before deadline");
+    // after the deadline anyone can
+    force_run(&mut h, |r| {
+        r.deadline = r.start_ts; // already expired
+    });
+    let stranger = Keypair::new();
+    h.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    let ix = lockdown_ix(&stranger.pubkey(), &h.player.pubkey(), h.nonce);
+    must(&mut h.svm, &stranger, ix, &[]);
+    assert_eq!(read_run(&h).status, RunStatus::Locked);
+}
+
+#[test]
+fn update_vault_rejects_a_foreign_authority() {
+    let mut h = setup();
+    let stranger = Keypair::new();
+    h.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    let p = params(h.feed, 45, 4);
+    must_fail(
+        &mut h.svm,
+        &stranger,
+        update_vault_ix(&stranger.pubkey(), &h.vault, p),
+        &[],
+        "update_vault by a non-authority",
+    );
+    must(
+        &mut h.svm,
+        &h.player,
+        update_vault_ix(&h.player.pubkey(), &h.vault, p),
+        &[],
+    );
+    assert_eq!(read_vault(&h).duration_secs, 45);
+}
+
+#[test]
+fn start_run_rejects_an_underfunded_house() {
+    let mut h = setup();
+    // Drain the house to just the rent minimum: another run must be refused.
+    let house_balance = h.svm.get_balance(&h.house).unwrap();
+    let house_acc = h.svm.get_account(&h.house).unwrap();
+    let mut acc = house_acc;
+    acc.lamports = 1_000_000; // above rent, far below one worst-case payout
+    h.svm.set_account(h.house, acc).unwrap();
+    let _ = house_balance;
+    must_fail(
+        &mut h.svm,
+        &h.player,
+        start_run_ix(&h.player.pubkey(), &h.vault, &h.session.pubkey(), 0, 42),
+        &[],
+        "house cannot cover the worst case",
+    );
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
 import { ChainError, progressFor, startRun, userKeypair } from "@/lib/server/chain";
-import { recordRunStart } from "@/lib/server/users";
+import { addRunStats, recordRunStart } from "@/lib/server/users";
 import { baseConnection } from "@/lib/program";
 import { clientIp, rateLimit } from "@/lib/server/guard";
 import {
@@ -78,6 +78,11 @@ export async function POST(req: Request) {
 
     const result = await startRun({ player, vaultId, sessionPubkey, custom });
     await recordRunStart(user.id, result.nonce).catch((e) => console.error("run record", e));
+    // The entry is booked as spent when it is really paid on chain, so an
+    // abandoned losing run still counts on the leaderboard (A4).
+    await addRunStats(user.id, 0, custom ? custom.entryLamports : vault.entryLamports).catch((e) =>
+      console.error("stats", e),
+    );
     return NextResponse.json({ ...result, feed: vault.asset });
   } catch (e) {
     if (e instanceof ChainError) {

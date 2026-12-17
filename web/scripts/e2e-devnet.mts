@@ -304,7 +304,12 @@ const expectedPayout =
     : 0n;
 const expectedCleared =
   status === "extracted" &&
-  clearsVault(BigInt(finalRun.equityAtEnd.toString()), 1000n * 1_000_000_000n, vault.clearBps);
+  clearsVault(
+    BigInt(finalRun.equityAtEnd.toString()),
+    1000n * 1_000_000_000n,
+    vault.clearBps,
+    Number(finalRun.trades),
+  );
 
 const houseDelta = houseBeforeSettle - houseAfter;
 const progress: any = await (programBase.account as any).playerProgress.fetch(progressPda);

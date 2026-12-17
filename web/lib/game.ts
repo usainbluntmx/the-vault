@@ -111,14 +111,30 @@ export function closePosition(run: Run, price: number, now = Date.now()): Run {
   return next;
 }
 
-/** Auto-close and bank. Matches the program: the auto-close does not burn clock. */
-export function extractRun(run: Run, price: number): Run {
+/**
+ * Auto-close and bank. Matches the program: with a position open the auto-close
+ * is still an order, so it burns the trade cost and the hold drain. If that
+ * runs the clock out, the vault locks. A flat extract charges nothing.
+ */
+export function extractRun(run: Run, price: number, now = Date.now()): Run {
   if (run.status !== "open") return run;
-  const realized =
-    run.side === 0
-      ? run.realized
-      : Math.max(-run.bankroll, run.realized + pnlOf(run, price));
-  const next: Run = { ...run, realized, side: 0, notional: 0, entryPrice: 0 };
+  let next = run;
+  if (run.side !== 0) {
+    const heldMs = Math.max(0, now - run.entryAt);
+    const realized = Math.max(-run.bankroll, run.realized + pnlOf(run, price));
+    next = {
+      ...run,
+      realized,
+      side: 0,
+      notional: 0,
+      entryPrice: 0,
+      trades: run.trades + 1,
+      deadline: run.deadline - run.costMs - heldMs * run.drain,
+    };
+    if (next.deadline <= now) {
+      return { ...next, status: "locked", equityAtEnd: 0, endReason: "time" };
+    }
+  }
   const equity = equityOf(next, price);
   return {
     ...next,
@@ -152,6 +168,7 @@ export function bestMultiplier(bestEquity: number): number {
 export function isCleared(run: Run): boolean {
   return (
     run.status === "extracted" &&
+    run.trades > 0 &&
     run.equityAtEnd > 0 &&
     run.equityAtEnd * 10_000 >= run.bankroll * run.clearBps
   );

@@ -112,24 +112,48 @@ test("every order burns the clock (Rust: burn_pulls_the_deadline_closer)", () =>
   assert.equal(opened.notional, BANKROLL);
 });
 
-test("extract does not burn clock and the payout is capped", () => {
+test("extract with an open position burns one order like a close (Rust: extract_with_open_position_burns_cost_and_drain)", () => {
   const opened = openPosition(runOf(0), 1, 2, 100, 0);
-  const extracted = extractRun(opened, 120); // 2x notional, +20% => equity 1400
+  const extracted = extractRun(opened, 120, 0); // 2x notional, +20% => equity 1400
   assert.equal(extracted.status, "extracted");
   assert.equal(extracted.equityAtEnd, 1400);
-  assert.equal(extracted.deadline, opened.deadline, "manual extract is free");
+  assert.equal(extracted.trades, opened.trades + 1);
+  assert.equal(extracted.deadline, opened.deadline - 5_000, "the auto-close is an order");
 
   const outcome = outcomeOf(extracted, VAULTS[0]);
   assert.ok(Math.abs(outcome.multiplier - 1.1) < 1e-12, "capped at capBps / 10_000");
   assert.ok(Math.abs(outcome.payout - 0.011) < 1e-12);
+
+  // A flat extract charges nothing.
+  const flat = extractRun(runOf(0), 120, 0);
+  assert.equal(flat.status, "extracted");
+  assert.equal(flat.deadline, VAULTS[0].duration * 1000);
+});
+
+test("extract with an open position locks when the drain runs the clock out (Rust: extract_with_open_position_locks_when_the_burn_runs_the_clock_out)", () => {
+  // The Leak: 90 s vault, 5 s per order, 1 s held drain.
+  const run = runOf(3, {
+    status: "open",
+    side: 1,
+    notional: 1_000,
+    entryPrice: 100,
+    entryAt: 0,
+    deadline: 20_000,
+    trades: 1,
+  });
+  const locked = extractRun(run, 101, 40_000); // 40 s held > 20 s left
+  assert.equal(locked.status, "locked");
+  assert.equal(locked.equityAtEnd, 0);
 });
 
 test("isCleared follows clear_bps exactly", () => {
   const vault = VAULTS[1]; // clear 1.05x
-  const at = (equity: number) => isCleared({ ...runOf(1), status: "extracted", equityAtEnd: equity });
+  const at = (equity: number, trades = 1) =>
+    isCleared({ ...runOf(1), status: "extracted", equityAtEnd: equity, trades });
   assert.equal(at(1040), false);
   assert.equal(at(1050), true, "equality clears");
   assert.equal(at(1060), true);
+  assert.equal(at(1200, 0), false, "no trade, no clear (A1)");
   assert.equal(isCleared(runOf(1, { status: "locked", equityAtEnd: 1200 })), false);
 });
 
@@ -166,6 +190,7 @@ test("settle math matches the Rust flow vectors", () => {
   // flow.rs: settle_a_locked_run_pays_nothing
   assert.equal(payoutLamports(entry, 0n, bankroll, 11_000), 0n);
   // clear_bps 10500: 1.04x no, 1.06x yes
-  assert.equal(clearsVault(1_040_000_000_000n, bankroll, 10_500), false);
-  assert.equal(clearsVault(1_060_000_000_000n, bankroll, 10_500), true);
+  assert.equal(clearsVault(1_040_000_000_000n, bankroll, 10_500, 1), false);
+  assert.equal(clearsVault(1_060_000_000_000n, bankroll, 10_500, 1), true);
+  assert.equal(clearsVault(1_060_000_000_000n, bankroll, 10_500, 0), false, "no trade, no clear");
 });

@@ -150,23 +150,19 @@ pub fn position_pnl(side: i8, notional: u64, entry: u64, now: u64) -> Result<i12
 
 /// Read and validate a MagicBlock price feed account.
 ///
-/// Identity is enforced by address (`expected` is the feed recorded in the run),
-/// freshness by the upstream publish timestamp. The exponent is normalised to 1e9
-/// regardless of its sign, because the on-chain field carries the magnitude of
-/// decimals while the published feed list carries the signed exponent.
+/// Identity is enforced by address (`expected` is the feed recorded in the run)
+/// and by owner (only the MagicBlock oracle program can write a feed), and
+/// freshness by the upstream publish timestamp. The scale is fixed (PRICE_EXPONENT)
+/// because the exponent field in the account is not the real one.
 pub fn read_price(feed: &AccountInfo, expected: &Pubkey, now: i64) -> Result<u64> {
     require_keys_eq!(feed.key(), *expected, VaultError::WrongFeed);
+    require_keys_eq!(*feed.owner, ORACLE_PROGRAM_ID, VaultError::WrongFeed);
 
     let data = feed.try_borrow_data()?;
     require!(data.len() >= MIN_FEED_LEN, VaultError::BadFeedData);
 
     let raw = i64::from_le_bytes(
         data[PRICE_OFFSET..PRICE_OFFSET + 8]
-            .try_into()
-            .map_err(|_| VaultError::BadFeedData)?,
-    );
-    let exponent = i32::from_le_bytes(
-        data[EXPONENT_OFFSET..EXPONENT_OFFSET + 4]
             .try_into()
             .map_err(|_| VaultError::BadFeedData)?,
     );
@@ -183,7 +179,7 @@ pub fn read_price(feed: &AccountInfo, expected: &Pubkey, now: i64) -> Result<u64
         VaultError::StalePrice
     );
 
-    normalize(raw, exponent)
+    normalize(raw, PRICE_EXPONENT)
 }
 
 fn pow10(n: u32) -> i128 {

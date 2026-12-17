@@ -98,7 +98,12 @@ export default function RunScreen({
   // Hidden-loot vaults only hide the readout while a position is open, as the
   // brief promises: close it to see your equity and what EXTRACT pays.
   const hidden = Boolean(vault.hiddenLoot) && open;
-  const multiplier = Math.min(equity / BANKROLL, vault.capBps / 10_000);
+  // Extracting with a position open auto-closes it and charges the order
+  // (trade cost + hold drain); if that runs the clock out, it locks instead.
+  const extractLocks =
+    open &&
+    now + run.costMs + Math.max(0, now - run.entryAt) * run.drain >= run.deadline;
+  const multiplier = extractLocks ? 0 : Math.min(equity / BANKROLL, vault.capBps / 10_000);
   const payout = vault.entry * multiplier;
   const delta = equity - run.bankroll;
 

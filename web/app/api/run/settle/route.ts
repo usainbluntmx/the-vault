@@ -20,7 +20,8 @@ export async function POST(req: Request) {
     const player = userKeypair(user.secret_enc);
     const result = await settleRun(player, nonce);
     await markRunSettled(user.id, nonce.toString()).catch(() => {});
-    await addRunStats(user.id, result.paid, result.entryFee).catch((e) => console.error("stats", e));
+    // Entry was already booked as spent at start; only the payout is new.
+    await addRunStats(user.id, result.paid, 0).catch((e) => console.error("stats", e));
     return NextResponse.json(result);
   } catch (e) {
     if (e instanceof ChainError) {

@@ -21,25 +21,51 @@ export default function AuthScreen({ onAuthed }: Props) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  async function send(path: "signup" | "login", creds: { email: string; password: string }) {
+    const res = await fetch(`/api/auth/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(creds),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(ERROR[data.error ?? ""] ?? "TRY AGAIN");
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
     setErr(null);
     try {
-      const res = await fetch(`/api/auth/${mode}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setErr(ERROR[data.error ?? ""] ?? "TRY AGAIN");
-        return;
+      await send(mode, { email, password });
+      onAuthed();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "NO CONNECTION");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** One tap: random credentials kept in this browser (no email needed). */
+  async function guest() {
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+      const creds = {
+        email: `guest-${id}@guest.vault`,
+        password: `${crypto.randomUUID()}${crypto.randomUUID()}`,
+      };
+      await send("signup", creds);
+      try {
+        localStorage.setItem("vault_guest_v1", JSON.stringify(creds));
+      } catch {
+        /* private mode: the session cookie still works */
       }
       onAuthed();
-    } catch {
-      setErr("NO CONNECTION");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "NO CONNECTION");
     } finally {
       setBusy(false);
     }
@@ -87,6 +113,10 @@ export default function AuthScreen({ onAuthed }: Props) {
         </form>
 
         {err && <p className="auth-error">{err}</p>}
+
+        <button type="button" className="ghost guest-btn" onClick={guest} disabled={busy}>
+          {busy ? "OPENING…" : "PLAY AS GUEST"}
+        </button>
 
         <button
           type="button"

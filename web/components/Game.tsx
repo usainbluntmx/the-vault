@@ -34,6 +34,7 @@ type Screen =
       paid: number;
       bonus: number;
       entry: number;
+      links: { start?: string; settle?: string; orders: string[] };
     };
 
 const ERROR_TEXT: Record<string, string> = {
@@ -276,6 +277,11 @@ export default function Game() {
       paid: s.paid ?? s.payout ?? 0,
       bonus: s.bonus ?? 0,
       entry: s.entryFee ?? vault.entryLamports,
+      links: {
+        start: ctx.startSig,
+        settle: s.sig,
+        orders: [...(ctx.orderSigs ?? []), ...(s.erSigs ?? [])],
+      },
     });
     setProgress((p) => ({
       best: { ...p.best, [vault.id]: Math.max(p.best[vault.id] ?? 0, best) },
@@ -492,6 +498,7 @@ export default function Game() {
         paid={screen.paid}
         bonus={screen.bonus}
         entry={screen.entry}
+        links={screen.links}
         onRetry={() => enter(screen.vault, lastCustom.current)}
         onMap={() => setScreen({ kind: "map" })}
       />

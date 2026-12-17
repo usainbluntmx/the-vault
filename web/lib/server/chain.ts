@@ -137,8 +137,14 @@ export async function startRun(opts: {
   const vaultInfo = await connection.getAccountInfo(vault);
   if (!vaultInfo) throw new ChainError("vault_missing");
   const house = housePda();
+  // Same worst-case reserve the program enforces: capped payout + first-clear
+  // bonus + rent-exempt minimum, using the vault's real on-chain numbers.
+  const vaultAcc: any = await program.account.vaultConfig.fetch(vault);
+  const entry = custom ? custom.entryLamports : Number(vaultAcc.entryFee);
+  const capBps = Number(vaultAcc.payoutCapBps);
+  const reserve = Math.floor((entry * capBps) / 10_000) + entry * 2 + 890_880;
   const houseBalance = await connection.getBalance(house);
-  if (houseBalance < 20_000_000) throw new ChainError("house_low");
+  if (houseBalance < reserve) throw new ChainError("house_low");
 
   let nonce = BigInt(Date.now());
   let run = runPda(player.publicKey, nonce);
@@ -331,6 +337,15 @@ export async function settleRun(
   equity: number;
 }> {
   const connection = baseConnection();
+  // Already settled (e.g. by the abandoned-run sweep): the account is closed.
+  // Check before waiting on undelegation so the caller gets an instant answer
+  // instead of a 60 s timeout.
+  const runKey = runPda(player.publicKey, nonce);
+  const st0 = await getDelegationStatus(runKey).catch(() => null);
+  if (st0 && !st0.isDelegated) {
+    const info0 = await connection.getAccountInfo(runKey).catch(() => null);
+    if (!info0 || !info0.owner.equals(PROGRAM_ID)) throw new ChainError("already_settled");
+  }
   const run = await waitUndelegated(player.publicKey, nonce);
   const program = programFor(connection, player);
   const house = housePda();
@@ -434,7 +449,7 @@ export async function progressForMany(players: PublicKey[]): Promise<(ProgressVi
 export async function rescueRun(
   player: Keypair,
   nonce: bigint,
-): Promise<"settled" | "gone" | "active"> {
+): Promise<{ status: "settled" | "gone" | "active"; paid?: number }> {
   const run = runPda(player.publicKey, nonce);
   const st = await getDelegationStatus(run).catch(() => null);
   if (st?.isDelegated && st.fqdn) {
@@ -445,7 +460,7 @@ export async function rescueRun(
       const status = Object.keys(acc.status)[0];
       if (status === "open") {
         const now = Math.floor(Date.now() / 1000);
-        if (now < Number(acc.deadline)) return "active";
+        if (now < Number(acc.deadline)) return { status: "active" };
         await send(
           er,
           player,
@@ -475,12 +490,12 @@ export async function rescueRun(
   const info = await baseConnection()
     .getAccountInfo(run)
     .catch(() => null);
-  if (!info || !info.owner.equals(PROGRAM_ID)) return "gone";
+  if (!info || !info.owner.equals(PROGRAM_ID)) return { status: "gone" };
   try {
-    await settleRun(player, nonce);
-    return "settled";
+    const result = await settleRun(player, nonce);
+    return { status: "settled", paid: result.paid };
   } catch {
-    return "active";
+    return { status: "active" };
   }
 }
 

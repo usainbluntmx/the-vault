@@ -20,7 +20,10 @@ export async function GET() {
     out.ok = false;
   }
   try {
-    out.house = `${(await houseBalance()) / 1e9} SOL`;
+    const house = await houseBalance();
+    out.house = `${house / 1e9} SOL`;
+    // Below ~1 SOL the house cannot back several worst-case runs in a row.
+    if (house < 1_000_000_000) out.ok = false;
   } catch {
     out.house = "error";
     out.ok = false;

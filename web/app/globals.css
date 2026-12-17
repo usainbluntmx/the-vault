@@ -2536,3 +2536,65 @@ button {
   align-self: center;
   max-width: 200px;
 }
+
+.proof {
+  width: min(340px, 92vw);
+  margin: 14px auto 4px;
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.proof summary {
+  cursor: pointer;
+  text-transform: uppercase;
+  padding: 6px 0;
+  text-align: center;
+  list-style: none;
+}
+.proof summary::-webkit-details-marker {
+  display: none;
+}
+.proof-list {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.proof-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.proof-list dt {
+  opacity: 0.7;
+}
+.proof-list dd {
+  margin: 0;
+  color: var(--ink);
+}
+.proof-list a {
+  color: var(--acid);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.guest-btn {
+  width: 100%;
+  margin-top: 12px;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+.guest-btn:disabled {
+  opacity: 0.5;
+}

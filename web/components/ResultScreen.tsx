@@ -20,6 +20,8 @@ type Props = {
   bonus: number;
   /** Lamports the player paid to enter. */
   entry: number;
+  /** On-chain proof: base txs get an explorer link, order sigs are ER txs. */
+  links: { start?: string; settle?: string; orders: string[] };
   onRetry: () => void;
   onMap: () => void;
 };
@@ -38,6 +40,7 @@ export default function ResultScreen({
   paid,
   bonus,
   entry,
+  links,
   onRetry,
   onMap,
 }: Props) {
@@ -90,6 +93,48 @@ export default function ResultScreen({
           </dd>
         </div>
       </dl>
+
+      {(links.start || links.settle || links.orders.length > 0) && (
+        <details className="proof">
+          <summary>RUN PROOF ON-CHAIN</summary>
+          <dl className="proof-list mono">
+            {links.start && (
+              <div>
+                <dt>START + DELEGATE · BASE</dt>
+                <dd>
+                  <a
+                    href={`https://explorer.solana.com/tx/${links.start}?cluster=devnet`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {links.start.slice(0, 10)}…
+                  </a>
+                </dd>
+              </div>
+            )}
+            {links.orders.length > 0 && (
+              <div>
+                <dt>ORDERS · ER ({links.orders.length})</dt>
+                <dd title={links.orders.join("\n")}>{links.orders[0].slice(0, 10)}…</dd>
+              </div>
+            )}
+            {links.settle && (
+              <div>
+                <dt>SETTLE · BASE</dt>
+                <dd>
+                  <a
+                    href={`https://explorer.solana.com/tx/${links.settle}?cluster=devnet`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {links.settle.slice(0, 10)}…
+                  </a>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </details>
+      )}
 
       <div className="actions">
         <button type="button" className="cta" onClick={onRetry}>
