@@ -3,6 +3,8 @@
  * it to the native share sheet (iOS/Android) or downloads it (desktop).
  */
 
+import { formatMultiplier } from "./game";
+
 export type RunCard = {
   vaultName: string;
   vaultNum: string;
@@ -120,7 +122,7 @@ export function drawRunCard(d: RunCard): HTMLCanvasElement {
   ctx.fillText("LOOT MULTIPLIER", 116, 508);
   ctx.font = `700 220px ${SANS}`;
   ctx.fillStyle = d.extracted ? INK : ALARM;
-  ctx.fillText(`${d.multiplier.toFixed(2)}×`, 108, 690);
+  ctx.fillText(`${formatMultiplier(d.multiplier)}×`, 108, 690);
 
   // payout
   ctx.font = `600 56px ${MONO}`;
@@ -176,7 +178,7 @@ export async function shareRunCard(d: RunCard): Promise<"shared" | "saved" | "ca
     const slug = d.vaultName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const file = new File([blob], `the-vault-${slug}.png`, { type: "image/png" });
     const text = d.extracted
-      ? `${d.multiplier.toFixed(2)}× on ${d.vaultName} in THE VAULT. Extract before the clock hits zero.`
+      ? `${formatMultiplier(d.multiplier)}× on ${d.vaultName} in THE VAULT. Extract before the clock hits zero.`
       : `The vault locked on me in ${d.vaultName}. Extract before the clock hits zero.`;
     const share = navigator as Navigator & {
       canShare?: (data: { files: File[] }) => boolean;

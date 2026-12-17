@@ -5,6 +5,7 @@ import { shareRunCard } from "@/lib/sharecard";
 import {
   bestMultiplier,
   formatCredits,
+  formatMultiplier,
   formatSolExact,
   outcomeOf,
   type Run,
@@ -96,7 +97,7 @@ export default function ResultScreen({
       </div>
 
       <div className={`big mono ${extracted ? "good" : "bad"}`}>
-        {outcome.multiplier.toFixed(2)}×
+        {formatMultiplier(outcome.multiplier)}×
       </div>
 
       <div className="payout mono">{extracted ? formatSolExact(paidSol) : "0.0000 SOL"}</div>
@@ -200,7 +201,7 @@ export default function ResultScreen({
                 : "SHARE RESULT"}
       </button>
 
-      <p className="fine">{best > 0 ? `BEST ${bestMultiplier(best).toFixed(2)}×` : "DEVNET · TEST FUNDS"}</p>
+      <p className="fine">{best > 0 ? `BEST ${formatMultiplier(bestMultiplier(best))}×` : "DEVNET · TEST FUNDS"}</p>
     </main>
   );
 }

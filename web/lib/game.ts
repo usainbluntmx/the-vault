@@ -182,6 +182,13 @@ export function formatSol(n: number): string {
   return `${n.toFixed(4)} SOL`;
 }
 
+/** Multiplier label: 2 decimals, plus a third when it's non-zero (1.004×, not 1.00×). */
+export function formatMultiplier(m: number): string {
+  let s = m.toFixed(3);
+  while (s.endsWith("0") && s.split(".")[1].length > 2) s = s.slice(0, -1);
+  return s;
+}
+
 /** Loot is equity in credits: two decimals so sub-credit moves are visible. */
 export function formatLoot(n: number): string {
   return new Intl.NumberFormat("en-US", {
