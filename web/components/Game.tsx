@@ -35,6 +35,8 @@ type Screen =
       paid: number;
       bonus: number;
       entry: number;
+      leverage?: number;
+      sideUsed?: 1 | -1;
       links: { start?: string; settle?: string; orders: string[] };
     };
 
@@ -297,6 +299,8 @@ export default function Game() {
       paid: s.paid ?? s.payout ?? 0,
       bonus: s.bonus ?? 0,
       entry: s.entryFee ?? vault.entryLamports,
+      leverage: ctx.leverage,
+      sideUsed: ctx.sideUsed,
       links: {
         start: ctx.startSig,
         settle: s.sig,
@@ -520,6 +524,8 @@ export default function Game() {
         paid={screen.paid}
         bonus={screen.bonus}
         entry={screen.entry}
+        leverage={screen.leverage}
+        sideUsed={screen.sideUsed}
         links={screen.links}
         onRetry={() => enter(screen.vault, lastCustom.current)}
         onMap={() => setScreen({ kind: "map" })}

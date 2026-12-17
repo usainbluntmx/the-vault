@@ -22,6 +22,9 @@ type Props = {
   bonus: number;
   /** Lamports the player paid to enter. */
   entry: number;
+  /** Leverage/side of the last position (kept client-side: the run zeroes them on close). */
+  leverage?: number;
+  sideUsed?: 1 | -1;
   /** On-chain proof: base txs get an explorer link, order sigs are ER txs. */
   links: { start?: string; settle?: string; orders: string[] };
   onRetry: () => void;
@@ -42,6 +45,8 @@ export default function ResultScreen({
   paid,
   bonus,
   entry,
+  leverage,
+  sideUsed,
   links,
   onRetry,
   onMap,
@@ -53,6 +58,7 @@ export default function ResultScreen({
   const entrySol = entry / 1e9;
   const baseSol = Math.max(0, paidSol - bonusSol);
   const net = paidSol - entrySol;
+  const levLabel = leverage && leverage > 0 ? `${leverage}× ${sideUsed === -1 ? "SHORT" : "LONG"}` : "";
   const [shareState, setShareState] = useState<"idle" | "busy" | "shared" | "saved" | "error">(
     "idle",
   );
@@ -71,6 +77,8 @@ export default function ResultScreen({
       entrySol,
       bonusSol,
       netSol: net,
+      leverage,
+      sideUsed,
       cleared,
       dateLabel: new Date().toLocaleDateString("en-US", {
         month: "short",
@@ -95,6 +103,7 @@ export default function ResultScreen({
 
       <p className="reason">
         {REASON[outcome.reason] ?? ""} · {formatCredits(outcome.equity)} LOOT
+        {levLabel ? ` · ${levLabel}` : ""}
       </p>
 
       {cleared && <div className="badge">VAULT CLEARED</div>}

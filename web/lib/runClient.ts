@@ -51,6 +51,9 @@ export type RunView = {
   startSig?: string;
   /** ER tx signatures of the orders placed in this run (explorer proof). */
   orderSigs?: string[];
+  /** Leverage and side of the last position opened (the run zeroes them on close). */
+  leverage?: number;
+  sideUsed?: 1 | -1;
 };
 
 function sessionProgram(connection: Connection, session: Keypair): any {
@@ -221,7 +224,12 @@ export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Pr
       feed: ctx.feed,
     }),
   );
-  const view = { ...(await fetchRunView(ctx)), orderSigs: [...(ctx.orderSigs ?? []), sig] };
+  const view = {
+    ...(await fetchRunView(ctx)),
+    orderSigs: [...(ctx.orderSigs ?? []), sig],
+    leverage,
+    sideUsed: side,
+  };
   saveRun(view);
   return view;
 }
@@ -238,7 +246,12 @@ export async function liveClose(ctx: RunView): Promise<RunView> {
       feed: ctx.feed,
     }),
   );
-  const view = { ...(await fetchRunView(ctx)), orderSigs: [...(ctx.orderSigs ?? []), sig] };
+  const view = {
+    ...(await fetchRunView(ctx)),
+    orderSigs: [...(ctx.orderSigs ?? []), sig],
+    leverage: ctx.leverage,
+    sideUsed: ctx.sideUsed,
+  };
   saveRun(view);
   return view;
 }

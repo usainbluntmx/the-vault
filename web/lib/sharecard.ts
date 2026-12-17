@@ -10,6 +10,8 @@ export type RunCard = {
   reason: string;
   multiplier: number;
   equity: number;
+  leverage?: number;
+  sideUsed?: 1 | -1;
   paidSol: number;
   entrySol: number;
   bonusSol: number;
@@ -112,7 +114,10 @@ export function drawRunCard(d: RunCard): HTMLCanvasElement {
   ctx.fillStyle = accent;
   ctx.fillText(d.extracted ? "EXTRACTED" : "VAULT LOCKED", 112, 430);
 
-  // multiplier
+  // multiplier (loot ratio, not leverage)
+  ctx.font = `500 22px ${MONO}`;
+  ctx.fillStyle = MUTED;
+  ctx.fillText("LOOT MULTIPLIER", 116, 508);
   ctx.font = `700 220px ${SANS}`;
   ctx.fillStyle = d.extracted ? INK : ALARM;
   ctx.fillText(`${d.multiplier.toFixed(2)}×`, 108, 690);
@@ -122,10 +127,11 @@ export function drawRunCard(d: RunCard): HTMLCanvasElement {
   ctx.fillStyle = d.extracted ? ACID : MUTED;
   ctx.fillText(d.extracted ? `+${sol(d.paidSol)}` : "PAYOUT 0.0000 SOL", 114, 790);
 
-  // reason
+  // reason + position
   ctx.font = `500 26px ${MONO}`;
   ctx.fillStyle = MUTED;
-  ctx.fillText(`${d.reason} · ${Math.round(d.equity)} LOOT`, 114, 848);
+  const pos = d.leverage && d.leverage > 0 ? ` · ${d.leverage}× ${d.sideUsed === -1 ? "SHORT" : "LONG"}` : "";
+  ctx.fillText(`${d.reason} · ${Math.round(d.equity)} LOOT${pos}`, 114, 848);
 
   // divider
   ctx.strokeStyle = "#1a2230";
