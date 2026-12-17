@@ -26,6 +26,8 @@ type Props = {
   onExit: () => void;
   /** Action currently in flight, if any. */
   pending?: "open" | "close" | "extract" | null;
+  /** Server minus device clock in ms (0 when unknown). */
+  clockSkew?: number;
 };
 
 function useNow(ms: number) {
@@ -74,8 +76,9 @@ export default function RunScreen({
   onExpire,
   onExit,
   pending = null,
+  clockSkew = 0,
 }: Props) {
-  const now = useNow(100);
+  const now = useNow(250) + clockSkew;
   const busy = pending !== null;
   const [askExit, setAskExit] = useState(false);
   const options = leverageOptionsFor(run.maxLeverage);

@@ -92,6 +92,8 @@ own Postgres you additionally get scheduled backups to S3.
 - Losing the password loses the account (no recovery flow yet).
 - Faucet has no email verification/captcha: one 0.1 SOL transfer per account, so
   abuse is capped by the faucet balance. Keep it topped up to ~2 SOL, not more.
-- The extract API trusts the client-built tx: it only co-signs a transaction that
-  carries the player as signer and targets the run PDA derived from the session's
-  nonce; the program enforces ownership, clock and single-use.
+- The extract API validates the client-built tx before co-signing
+  (`lib/server/extract-guard.ts`): single instruction on our program, `extract`
+  discriminator + matching nonce, payer == run's session (also fee payer),
+  player == custodial wallet, run == its PDA, exactly two signers. The program
+  still enforces ownership, clock and single-use.

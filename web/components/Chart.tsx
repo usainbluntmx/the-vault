@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 
 export type PriceSample = { t: number; p: number };
 
@@ -59,7 +59,7 @@ function trace(path: Trail, pts: Point[]) {
   }
 }
 
-export default function Chart({ samples, entry = 0, side = 0, asset }: Props) {
+function Chart({ samples, entry = 0, side = 0, asset }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dataRef = useRef<PriceSample[]>(samples);
@@ -295,3 +295,6 @@ export default function Chart({ samples, entry = 0, side = 0, asset }: Props) {
     </div>
   );
 }
+
+// Clock ticks re-render RunScreen 4x/s; keep the canvas out of those passes.
+export default memo(Chart);

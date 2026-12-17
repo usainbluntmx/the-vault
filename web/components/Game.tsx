@@ -13,24 +13,11 @@ import type { PriceSample } from "./Chart";
 import { BANKROLL, type Run, type Side } from "@/lib/game";
 import type { Progress } from "@/lib/progress";
 import { VAULTS, type CustomConfig, type Vault } from "@/lib/vaults";
-import {
-  ApiError,
-  claimFaucet,
-  clearRun,
-  getMe,
-  liveClose,
-  liveExtract,
-  liveLockdown,
-  liveOpen,
-  liveResume,
-  loadRun,
-  readLivePrice,
-  refreshRunView,
-  startLiveRun,
-  type Me,
-  type RunView,
-  type SettleResult,
-} from "@/lib/runClient";
+import { ApiError, claimFaucet, getMe, serverNow, type Me } from "@/lib/api";
+import type { RunView, SettleResult } from "@/lib/runClient";
+
+/** Chain client is imported on demand so /play's first load skips Anchor + web3.js. */
+const rc = () => import("@/lib/runClient");
 
 type Screen =
   | { kind: "map" }
@@ -103,7 +90,7 @@ function toRun(vault: Vault, ctx: RunView): Run {
   };
 }
 
-function useLivePrice(asset: string, fast: boolean, epoch: number) {
+function useLivePrice(asset: string, fast: boolean, epoch: number, enabled: boolean) {
   const [price, setPrice] = useState(0);
   const [samples, setSamples] = useState<PriceSample[]>([]);
   const lastEpoch = useRef(epoch);
@@ -116,10 +103,12 @@ function useLivePrice(asset: string, fast: boolean, epoch: number) {
   }, [epoch]);
 
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     let last = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
+      const { readLivePrice } = await rc();
       const p = await readLivePrice(asset).catch(() => null);
       if (alive && p && p > 0 && p !== last) {
         last = p;
@@ -134,7 +123,7 @@ function useLivePrice(asset: string, fast: boolean, epoch: number) {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [asset, fast]);
+  }, [asset, fast, enabled]);
 
   return { price, samples };
 }
@@ -148,6 +137,7 @@ export default function Game() {
   const [pending, setPending] = useState<"enter" | "open" | "close" | "extract" | null>(null);
   const [epoch, setEpoch] = useState(0);
   const [guide, setGuide] = useState(false);
+  const [skew, setSkew] = useState(0);
   const lastCustom = useRef<CustomConfig | undefined>(undefined);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -167,6 +157,16 @@ export default function Game() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Correct the device clock against the server so the run timer matches the
+  // chain deadline even on a phone with drifting time.
+  const syncClock = useCallback(async () => {
+    const n = await serverNow();
+    if (n !== null) setSkew(n - Date.now());
+  }, []);
+  useEffect(() => {
+    syncClock();
+  }, [syncClock]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -200,7 +200,7 @@ export default function Game() {
     screen.kind === "map" || screen.kind === "profile" || screen.kind === "board"
       ? "SOL"
       : screen.vault.asset;
-  const { price, samples } = useLivePrice(asset, screen.kind === "run", epoch);
+  const { price, samples } = useLivePrice(asset, screen.kind === "run", epoch, screen.kind === "run");
 
   const fail = useCallback(
     (e: unknown) => {
@@ -217,7 +217,8 @@ export default function Game() {
     lastCustom.current = custom;
     try {
       setEpoch((x) => x + 1);
-      const ctx = await startLiveRun(vault, me.address, custom);
+      syncClock();
+      const ctx = await (await rc()).startLiveRun(vault, me.address, custom);
       setScreen({ kind: "run", vault, ctx });
     } catch (e) {
       fail(e);
@@ -232,7 +233,7 @@ export default function Game() {
     setBusy(true);
     setPending("open");
     try {
-      const ctx = await liveOpen(screen.ctx, side, leverage);
+      const ctx = await (await rc()).liveOpen(screen.ctx, side, leverage);
       setScreen({ ...screen, ctx });
     } catch (e) {
       fail(e);
@@ -249,7 +250,7 @@ export default function Game() {
       ...toRun(vault, ctx),
       status: extracted ? "extracted" : "locked",
       equityAtEnd: s.equity / 1e9,
-      endReason: extracted ? "manual" : ctx.deadline <= Date.now() ? "time" : "liquidation",
+      endReason: extracted ? "manual" : ctx.deadline <= Date.now() + skew ? "time" : "liquidation",
     };
     const best = s.best / 1e9;
     setScreen({
@@ -276,10 +277,10 @@ export default function Game() {
     setPending("close");
     const { vault, ctx } = screen;
     try {
-      const next = await liveClose(ctx);
+      const next = await (await rc()).liveClose(ctx);
       setScreen({ ...screen, ctx: next });
       if (next.status === "locked") {
-        await finish(() => liveLockdown(next), vault, next);
+        await finish(async () => (await rc()).liveLockdown(next), vault, next);
       }
     } catch (e) {
       fail(e);
@@ -295,13 +296,13 @@ export default function Game() {
     setPending("extract");
     const { vault, ctx } = screen;
     try {
-      await finish(() => liveExtract(ctx), vault, ctx);
+      await finish(async () => (await rc()).liveExtract(ctx), vault, ctx);
     } catch (e) {
       // Recover from the run's real on-chain state instead of blindly locking
       // down: if the extract landed but commit/settle failed we finish it as
       // EXTRACTED; only an actually expired open run is locked.
       try {
-        const res = await liveResume(ctx);
+        const res = await (await rc()).liveResume(ctx);
         if (res) {
           await finish(async () => res, vault, ctx);
         } else {
@@ -334,7 +335,7 @@ export default function Game() {
     setBusy(true);
     setPending("extract");
     try {
-      await finish(() => liveLockdown(screen.ctx), screen.vault, screen.ctx);
+      await finish(async () => (await rc()).liveLockdown(screen.ctx), screen.vault, screen.ctx);
     } catch (e) {
       fail(e);
     } finally {
@@ -349,29 +350,30 @@ export default function Game() {
   useEffect(() => {
     if (!me?.signedIn || resumed.current) return;
     resumed.current = true;
-    const saved = loadRun();
-    if (!saved) return;
-    const vault = VAULTS.find((v) => v.id === saved.vaultId);
-    if (!vault) {
-      clearRun();
-      return;
-    }
     (async () => {
+      const c = await rc();
+      const saved = c.loadRun();
+      if (!saved) return;
+      const vault = VAULTS.find((v) => v.id === saved.vaultId);
+      if (!vault) {
+        c.clearRun();
+        return;
+      }
       try {
-        const view = await refreshRunView(saved);
-        if (view.status === "open" && Date.now() < view.deadline) {
+        const view = await c.refreshRunView(saved);
+        if (view.status === "open" && Date.now() + skew < view.deadline) {
           setEpoch((x) => x + 1);
           setScreen({ kind: "run", vault, ctx: view });
           return;
         }
-        const res = await liveResume(view);
+        const res = await c.liveResume(view);
         if (!res) {
-          clearRun();
+          c.clearRun();
           return;
         }
         await finish(async () => res, vault, view);
       } catch {
-        clearRun();
+        c.clearRun();
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -459,10 +461,11 @@ export default function Game() {
         onExtract={extract}
         onExpire={expire}
         onExit={() => {
-          clearRun();
+          rc().then((c) => c.clearRun());
           setScreen({ kind: "map" });
         }}
         pending={pending === "enter" ? null : pending}
+        clockSkew={skew}
       />
     );
   } else {

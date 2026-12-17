@@ -273,6 +273,43 @@ export async function waitUndelegated(player: PublicKey, nonce: bigint, timeoutM
   throw new ChainError("settle_timeout");
 }
 
+type SettledEvent = { payout: number; bonus: number; cleared: boolean };
+
+/** Reads the `Settled` event for `run` from the settle tx logs (retries briefly). */
+async function settledEvent(
+  connection: Connection,
+  program: any,
+  sig: string,
+  run: PublicKey,
+): Promise<SettledEvent | null> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const tx = await connection.getTransaction(sig, {
+        commitment: "confirmed",
+        maxSupportedTransactionVersion: 0,
+      });
+      const logs = tx?.meta?.logMessages ?? [];
+      for (const line of logs) {
+        const m = /^Program data: (.+)$/.exec(line);
+        if (!m) continue;
+        const ev: any = program.coder.events.decode(m[1]);
+        if (ev?.name !== "Settled") continue;
+        if (ev.data.run?.toBase58?.() !== run.toBase58()) continue;
+        return {
+          payout: Number(ev.data.payout),
+          bonus: Number(ev.data.bonus),
+          cleared: Boolean(ev.data.cleared),
+        };
+      }
+      if (tx) return null;
+    } catch {
+      /* tx not indexed yet */
+    }
+    await sleep(400);
+  }
+  return null;
+}
+
 export async function settleRun(
   player: Keypair,
   nonce: bigint,
@@ -321,14 +358,30 @@ export async function settleRun(
   const houseAfter = await connection.getBalance(house);
   const progressAccount: any = await program.account.playerProgress.fetch(progress);
   const id = vaultId;
-  const cleared = ((Number(progressAccount.cleared) >> id) & 1) === 1;
-  const paid = Math.max(0, houseBefore - houseAfter);
-  // Must mirror CLEAR_BONUS_MULT in the program.
-  const bonus = cleared && !wasCleared ? entryFee * 2 : 0;
+  let cleared = ((Number(progressAccount.cleared) >> id) & 1) === 1;
+
+  // Preferred source: the `Settled` event in this tx's logs (exact amounts,
+  // immune to other players settling or paying entries at the same time).
+  const ev = await settledEvent(connection, program, sig, run);
+  let paid: number;
+  let payout: number;
+  let bonus: number;
+  if (ev) {
+    payout = ev.payout;
+    bonus = ev.bonus;
+    paid = payout + bonus;
+    cleared = ev.cleared;
+  } else {
+    // Fallback: house balance delta (racy with concurrent settles).
+    paid = Math.max(0, houseBefore - houseAfter);
+    // Must mirror CLEAR_BONUS_MULT in the program.
+    bonus = cleared && !wasCleared ? entryFee * 2 : 0;
+    payout = Math.max(0, paid - bonus);
+  }
   return {
     sig,
     paid,
-    payout: paid,
+    payout,
     bonus,
     entryFee,
     cleared,
@@ -339,7 +392,34 @@ export async function settleRun(
   };
 }
 
-export async function progressFor(player: PublicKey): Promise<{ best: number[]; cleared: number; runs: number } | null> {
+type ProgressView = { best: number[]; cleared: number; runs: number };
+
+/** Batched progress read (one getMultipleAccountsInfo per 100 wallets). */
+export async function progressForMany(players: PublicKey[]): Promise<(ProgressView | null)[]> {
+  const out: (ProgressView | null)[] = new Array(players.length).fill(null);
+  if (players.length === 0) return out;
+  const program = readProgram(baseConnection());
+  const pdas = players.map((p) => progressPda(p));
+  for (let i = 0; i < pdas.length; i += 100) {
+    const chunk = pdas.slice(i, i + 100);
+    try {
+      const accs: any[] = await program.account.playerProgress.fetchMultiple(chunk);
+      accs.forEach((acc, j) => {
+        if (!acc) return;
+        out[i + j] = {
+          best: (acc.best as unknown[]).map((x) => Number(x)),
+          cleared: Number(acc.cleared),
+          runs: Number(acc.runs),
+        };
+      });
+    } catch (e) {
+      console.error("progress batch", e);
+    }
+  }
+  return out;
+}
+
+export async function progressFor(player: PublicKey): Promise<ProgressView | null> {
   try {
     const connection = baseConnection();
     const program = new anchor.Program(
