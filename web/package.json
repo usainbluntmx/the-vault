@@ -11,20 +11,20 @@
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",
     "@magicblock-labs/ephemeral-rollups-sdk": "0.16.2",
-    "@solana/web3.js": "^1.98.0",
+    "@solana/web3.js": "^1.99.0",
     "bs58": "^4.0.1",
-    "next": "^15.1.0",
+    "next": "^15.5.31",
     "postgres": "^4.3.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
     "@types/bs58": "^4.0.4",
-    "@types/node": "^22.10.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "typescript": "^5.7.3"
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3"
   },
   "pnpm": {
     "ignoredBuiltDependencies": [
