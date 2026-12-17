@@ -43,6 +43,9 @@ export default function Landing() {
           </Link>
           <span className="l-note mono">EMAIL + PASSWORD · 0.1 SOL ON THE HOUSE</span>
         </div>
+        <p className="l-pwa-chip mono">
+          INSTALLABLE PWA · ADD IT TO YOUR HOME SCREEN FOR THE BEST EXPERIENCE ↓
+        </p>
       </section>
 
       <section className="l-steps" aria-label="How to play">
@@ -53,6 +56,58 @@ export default function Landing() {
             <p className="l-step-d">{s.d}</p>
           </article>
         ))}
+      </section>
+
+      <section className="l-pwa" aria-label="Install as an app">
+        <div className="l-section-head">
+          <h2>INSTALL IT AS AN APP</h2>
+          <span className="mono">PWA · NO APP STORE</span>
+        </div>
+        <p className="l-pwa-lead">
+          The Vault is a <b>Progressive Web App (PWA)</b>. Save it to your home screen for the
+          best experience: full screen, no browser bars, opens in one tap like a native app.
+          No download, no app store.
+        </p>
+        <div className="l-pwa-grid">
+          <article className="l-pwa-card">
+            <span className="l-pwa-os mono">IPHONE · SAFARI</span>
+            <ol>
+              <li>
+                Open <b>/play</b> in <b>Safari</b>.
+              </li>
+              <li>
+                Tap the <b>Share</b> button (square with an up arrow).
+              </li>
+              <li>
+                Scroll down and choose <b>Add to Home Screen</b>.
+              </li>
+              <li>
+                Tap <b>Add</b>: The Vault opens like a native app.
+              </li>
+            </ol>
+          </article>
+          <article className="l-pwa-card">
+            <span className="l-pwa-os mono">ANDROID · CHROME</span>
+            <ol>
+              <li>
+                Open <b>/play</b> in <b>Chrome</b>.
+              </li>
+              <li>
+                Tap the <b>⋮</b> menu (top right).
+              </li>
+              <li>
+                Choose <b>Install app</b> (or <b>Add to Home screen</b>).
+              </li>
+              <li>
+                Confirm: The Vault opens like a native app.
+              </li>
+            </ol>
+          </article>
+        </div>
+        <p className="l-pwa-tip mono">
+          ON DESKTOP: CLICK THE INSTALL ICON IN THE ADDRESS BAR (CHROME / EDGE) OR FILE → ADD TO DOCK
+          (SAFARI).
+        </p>
       </section>
 
       <section className="l-vaults" aria-label="The vaults">

@@ -730,10 +730,43 @@ button {
   position: relative;
 }
 
-.door-screen .back {
-  position: absolute;
-  top: calc(22px + env(safe-area-inset-top));
-  left: calc(22px + env(safe-area-inset-left));
+.door-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.back-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink);
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  flex: none;
+}
+
+.back-pill span {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.back-pill:hover {
+  border-color: var(--acid);
+  color: var(--acid);
+}
+
+.back-pill:active {
+  transform: scale(0.96);
 }
 
 .door-card {
@@ -1093,10 +1126,6 @@ button {
   .door-screen {
     padding-top: calc(16px + env(safe-area-inset-top));
     padding-bottom: calc(16px + env(safe-area-inset-bottom));
-  }
-  .door-screen .back {
-    top: calc(10px + env(safe-area-inset-top));
-    left: calc(12px + env(safe-area-inset-left));
   }
   .door-card {
     padding: 20px 24px 16px;
@@ -2597,4 +2626,97 @@ button {
 }
 .guest-btn:disabled {
   opacity: 0.5;
+}
+
+/* landing: PWA install */
+.l-pwa-chip {
+  margin-top: 16px;
+  color: var(--acid);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  line-height: 1.6;
+}
+
+.l-pwa {
+  margin-top: 56px;
+}
+
+.l-pwa-lead {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+  max-width: 62ch;
+  margin-bottom: 20px;
+}
+
+.l-pwa-lead b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.l-pwa-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.l-pwa-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  background: linear-gradient(180deg, var(--surface), #070b12);
+}
+
+.l-pwa-os {
+  display: block;
+  color: var(--acid);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  margin-bottom: 12px;
+}
+
+.l-pwa-card ol {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.l-pwa-card li::marker {
+  color: var(--acid);
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+}
+
+.l-pwa-card b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.l-pwa-tip {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  line-height: 1.7;
+}
+
+@media (max-width: 640px) {
+  .l-pwa-grid {
+    grid-template-columns: 1fr;
+  }
+  .l-pwa {
+    margin-top: 40px;
+  }
+  .l-pwa .l-section-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .l-pwa .l-section-head h2 {
+    font-size: 24px;
+  }
 }

@@ -53,12 +53,13 @@ export default function DoorScreen({
 
   return (
     <main className="door-screen">
-      <button type="button" className="back" onClick={onBack} aria-label="Back to the map">
-        ←
-      </button>
-
       <section className="door-card">
-        <div className="door-num">{String(vault.id + 1).padStart(2, "0")}</div>
+        <div className="door-head">
+          <div className="door-num">{String(vault.id + 1).padStart(2, "0")}</div>
+          <button type="button" className="back-pill" onClick={onBack} aria-label="Back to the map">
+            <span aria-hidden="true">←</span> MAP
+          </button>
+        </div>
         <h1>{vault.name}</h1>
         <p className="door-rule">{vault.rule}</p>
         <p className="door-asset mono">TRADES {vault.asset} · USD</p>
