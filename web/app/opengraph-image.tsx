@@ -64,7 +64,7 @@ export default function OpengraphImage() {
             </div>
           ))}
           <div style={{ display: "flex", marginLeft: 10, fontSize: 22, letterSpacing: 3, color: "#7c8b9e" }}>
-            FIVE VAULTS · ONE CLOCK
+            SIX VAULTS · ONE CLOCK
           </div>
         </div>
       </div>

@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { VAULTS } from "@/lib/vaults";
+import { CUSTOM_LEVERAGES, VAULTS } from "@/lib/vaults";
 
 const STEPS = [
-  { n: "01", t: "ENTER", d: "Pick a vault. Pay the entry." },
-  { n: "02", t: "TRADE", d: "Long or short. Every order costs seconds." },
+  { n: "01", t: "ENTER", d: "Pick a vault and pay its entry. That stake is what you risk — from 0.01 SOL." },
+  { n: "02", t: "TRADE", d: "Long or short at the vault's leverage (25×–250×). Every order costs seconds." },
   { n: "03", t: "EXTRACT", d: "Bank your stake ± PnL before the clock hits zero." },
 ];
 
@@ -35,13 +35,17 @@ export default function Landing() {
           THE <span>VAULT</span> CLOSES.
         </h1>
         <p className="l-sub">
-          Every order burns clock. Your stake is yours only if you bank it in time.
+          Every order burns clock. You risk the vault&apos;s entry (from 0.01 SOL); the market
+          moves it at the vault&apos;s leverage. Bank it before the clock hits zero.
         </p>
         <div className="l-cta-row">
-          <Link href="/play" className="cta l-cta">
-            PLAY NOW
+          <Link href="/play?guest=1" className="cta l-cta">
+            TRY FREE · NO ACCOUNT
           </Link>
-          <span className="l-note mono">PLAY AS GUEST OR WITH EMAIL · 0.1 SOL ON THE HOUSE</span>
+          <Link href="/play" className="ghost l-cta">
+            PLAY WITH EMAIL
+          </Link>
+          <span className="l-note mono">0.1 SOL ON THE HOUSE · TEST FUNDS</span>
         </div>
         <p className="l-pwa-chip mono">
           INSTALLABLE PWA · ADD IT TO YOUR HOME SCREEN FOR THE BEST EXPERIENCE ↓
@@ -124,11 +128,14 @@ export default function Landing() {
                 <span className="l-vault-rule mono">{v.rule}</span>
               </span>
               <span className="l-vault-meta mono">
-                <span>{v.custom ? `FROM ${v.entry.toFixed(2)} SOL` : `${v.entry.toFixed(2)} SOL`}</span>
+                <span>
+                  {v.custom ? `${v.entry.toFixed(2)}+` : v.entry.toFixed(2)} SOL STAKE ·{" "}
+                  {v.custom ? "30–180s" : `${v.duration}s`}
+                </span>
                 <span>
                   {v.custom
-                    ? `UP TO ${v.leverage}× · 30–180s`
-                    : `${(v.capBps / 10_000).toFixed(2)}× · ${v.duration}s`}
+                    ? `PICK ${CUSTOM_LEVERAGES[0]}–${CUSTOM_LEVERAGES[CUSTOM_LEVERAGES.length - 1]}× · MAX +${((v.capBps - 10_000) / 100).toFixed(0)}%`
+                    : `${v.leverage}× LEV · MAX +${((v.capBps - 10_000) / 100).toFixed(0)}%`}
                 </span>
               </span>
             </li>

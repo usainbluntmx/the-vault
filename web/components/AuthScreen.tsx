@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
 
 type Props = { onAuthed: () => void };
@@ -110,12 +110,44 @@ export default function AuthScreen({ onAuthed }: Props) {
     }
   }
 
-  async function continueGuest() {
-    if (busy || !guestCreds) return;
+  // Landing "TRY FREE · NO ACCOUNT" lands on /play?guest=1: create the guest
+  // account right away instead of making the visitor press yet another button.
+  const autoGuest = useRef(false);
+  useEffect(() => {
+    if (autoGuest.current) return;
+    autoGuest.current = true;
+    let wants = false;
+    try {
+      wants = new URLSearchParams(window.location.search).get("guest") === "1";
+    } catch {
+      /* ignore */
+    }
+    if (!wants) return;
+    // Reuse the guest account kept in this browser; only create a new one if
+    // there is none (a fresh one every tap would drain the faucet).
+    let creds: { email: string; password: string } | null = null;
+    try {
+      const raw = localStorage.getItem("vault_guest_v1");
+      if (raw) {
+        const o = JSON.parse(raw) as { email?: unknown; password?: unknown };
+        if (typeof o.email === "string" && typeof o.password === "string") {
+          creds = { email: o.email, password: o.password };
+        }
+      }
+    } catch {
+      /* ignore malformed storage */
+    }
+    if (creds) void continueGuest(creds);
+    else void guest();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function continueGuest(creds: { email: string; password: string } | null = guestCreds) {
+    if (busy || !creds) return;
     setBusy(true);
     setErr(null);
     try {
-      await post("login", guestCreds);
+      await post("login", creds);
       onAuthed();
     } catch (e) {
       // The guest account is gone or the password no longer matches: forget it.
@@ -240,7 +272,7 @@ export default function AuthScreen({ onAuthed }: Props) {
         {err && <p className="auth-error">{err}</p>}
 
         {mode !== "recover" && guestCreds && (
-          <button type="button" className="cta" onClick={continueGuest} disabled={busy}>
+          <button type="button" className="cta" onClick={() => continueGuest()} disabled={busy}>
             {busy ? "OPENING…" : "CONTINUE AS GUEST"}
           </button>
         )}

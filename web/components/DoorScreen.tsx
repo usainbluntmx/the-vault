@@ -100,7 +100,7 @@ export default function DoorScreen({
             <dd>{maxLev}×</dd>
           </div>
           <div>
-            <dt>ENTRY</dt>
+            <dt>STAKE AT RISK</dt>
             <dd>{entrySol.toFixed(2)} SOL</dd>
           </div>
         </dl>
