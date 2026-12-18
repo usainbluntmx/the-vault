@@ -80,6 +80,9 @@ cd web && node scripts/retune-vaults.mts && cd ..
 # upgrade the program (SBPF v3 build)
 cd programs/the-vault && cargo-build-sbf --arch v3 --sbf-out-dir ../../target/deploy && cd ../..
 solana program deploy target/deploy/the_vault.so --program-id target/deploy/the_vault-keypair.json --url https://api.devnet.solana.com
+
+# sweep net losses from the house to the faucet (keeps the worst-case reserve + buffer)
+cd web && node scripts/sweep_house.mts --keep 0.5
 ```
 
 Postgres backup: the `db` service keeps data in the `vault-db` volume; with Dokploy's

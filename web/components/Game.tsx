@@ -72,6 +72,9 @@ const ERROR_TEXT: Record<string, string> = {
   low_balance: "NOT ENOUGH SOL",
   faucet_failed: "FAUCET FAILED",
   already_funded: "ALREADY FUNDED",
+  cooldown: "FAUCET COOLDOWN",
+  balance_ok: "BALANCE ABOVE ENTRY",
+  not_eligible: "NOT ELIGIBLE",
   network: "NO SIGNAL",
   tx_unconfirmed: "NOT CONFIRMED",
   too_many: "SLOW DOWN",
@@ -595,6 +598,9 @@ export default function Game() {
         onRanks={() => setScreen({ kind: "board" })}
         onGuide={() => setGuide(true)}
         onEmailChanged={refresh}
+        funded={me.funded}
+        faucetAt={me.faucetAt}
+        onFaucet={refresh}
       />
     );
   } else if (screen.kind === "board") {

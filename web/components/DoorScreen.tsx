@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { bestMultiplier, formatSol } from "@/lib/game";
+import { formatPnl, formatSol, pnlOfEquity } from "@/lib/game";
 import {
   CUSTOM_DURATIONS,
   CUSTOM_ENTRIES,
@@ -181,7 +181,7 @@ export default function DoorScreen({
         )}
 
         <p className="fine">
-          {best > 0 ? `BEST ${bestMultiplier(best).toFixed(2)}×` : "DEVNET · TEST FUNDS"}
+          {best > 0 ? `BEST ${formatPnl(pnlOfEquity(best))}` : "DEVNET · TEST FUNDS"}
         </p>
       </section>
     </main>

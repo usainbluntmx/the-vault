@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { track } from "@/lib/analytics";
-import { bestMultiplier, formatSolExact } from "@/lib/game";
+import { formatPnl, formatSolExact, pnlOfEquity } from "@/lib/game";
+import { claimFaucet, ApiError } from "@/lib/api";
 import type { Progress } from "@/lib/progress";
 import Dock from "./Dock";
 import WalletChip from "./WalletChip";
@@ -19,6 +20,24 @@ type Props = {
   onGuide?: () => void;
   /** Lets the parent refresh `me` after the email changes. */
   onEmailChanged?: () => void;
+  /** Whether the account ever received the signup faucet. */
+  funded?: boolean;
+  /** Last faucet funding (ISO); null when the account never claimed it. */
+  faucetAt?: string | null;
+  /** Refresh `me` after a faucet claim. */
+  onFaucet?: () => void;
+};
+
+/** Cheapest vault entry: the faucet only refills wallets below this. */
+const MIN_ENTRY_LAMPORTS = 10_000_000;
+const FAUCET_COOLDOWN_MS = 24 * 3600_000;
+const FAUCET_ERROR: Record<string, string> = {
+  cooldown: "ONE REFILL EVERY 24h",
+  balance_ok: "YOU STILL HAVE SOL FOR AN ENTRY",
+  not_eligible: "NOT ELIGIBLE YET",
+  faucet_low: "FAUCET IS EMPTY",
+  too_many: "SLOW DOWN",
+  unauth: "SESSION EXPIRED",
 };
 
 export default function ProfileScreen({
@@ -32,6 +51,9 @@ export default function ProfileScreen({
   onRanks,
   onGuide,
   onEmailChanged,
+  funded,
+  faucetAt,
+  onFaucet,
 }: Props) {
   const banked = stats?.banked ?? 0;
   const spent = stats?.spent ?? 0;
@@ -48,6 +70,33 @@ export default function ProfileScreen({
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailErr, setEmailErr] = useState<string | null>(null);
   const [emailDone, setEmailDone] = useState(false);
+  const [faucetBusy, setFaucetBusy] = useState(false);
+  const [faucetMsg, setFaucetMsg] = useState<string | null>(null);
+
+  const lastFaucet = faucetAt ? new Date(faucetAt).getTime() : 0;
+  const nextFaucet = lastFaucet + FAUCET_COOLDOWN_MS;
+  const neverClaimed = !funded;
+  const faucetCooldown = !neverClaimed && lastFaucet > 0 && Date.now() < nextFaucet;
+  const lowBalance = (lamports ?? 0) < MIN_ENTRY_LAMPORTS;
+  const canClaim = !faucetBusy && (neverClaimed || (!faucetCooldown && lowBalance));
+  const faucetHours = Math.max(1, Math.ceil((nextFaucet - Date.now()) / 3600_000));
+
+  async function claim() {
+    if (faucetBusy) return;
+    setFaucetBusy(true);
+    setFaucetMsg(null);
+    try {
+      await claimFaucet();
+      track("faucet_claim");
+      setFaucetMsg("0.1 SOL SENT");
+      onFaucet?.();
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : "error";
+      setFaucetMsg(FAUCET_ERROR[code] ?? "COULD NOT CLAIM, TRY AGAIN");
+    } finally {
+      setFaucetBusy(false);
+    }
+  }
 
   async function changeEmail(e: React.FormEvent) {
     e.preventDefault();
@@ -144,7 +193,7 @@ export default function ProfileScreen({
         </div>
         <div>
           <span className="k mono">BEST</span>
-          <b className="mono">{best > 0 ? `${bestMultiplier(best).toFixed(2)}×` : "—"}</b>
+          <b className="mono">{best > 0 ? formatPnl(pnlOfEquity(best)) : "—"}</b>
           <span className="p-sub mono">TOP RUN</span>
         </div>
         <div>
@@ -154,6 +203,21 @@ export default function ProfileScreen({
           </b>
           <span className="p-sub mono">AVAILABLE</span>
         </div>
+      </section>
+
+      <section className="p-recovery">
+        <button type="button" className="ghost" onClick={claim} disabled={!canClaim}>
+          {faucetBusy
+            ? "FUNDING…"
+            : neverClaimed
+              ? "CLAIM 0.1 SOL"
+              : faucetCooldown
+                ? `REFILL IN ${faucetHours}h`
+                : lowBalance
+                  ? "REFILL 0.1 SOL"
+                  : "FAUCET · BALANCE OK"}
+        </button>
+        {faucetMsg && <p className="p-ok mono">{faucetMsg}</p>}
       </section>
 
       <section className="p-recovery">

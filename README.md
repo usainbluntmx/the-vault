@@ -4,7 +4,7 @@
 
 A 90-second extraction game on live Pyth prices. Pay an entry, trade LONG/SHORT
 against the real SOL/BTC/ETH price **inside a MagicBlock Ephemeral Rollup**; every
-order burns seconds off the clock, and you only keep the loot if you hit
+order burns seconds off the clock, and you only keep your stake if you hit
 **EXTRACT** before the vault locks. Clock hits 0 or you get liquidated → LOCKDOWN,
 payout 0.
 
@@ -18,7 +18,7 @@ payout 0.
    the rollup.
 4. Tap **EXTRACT** before the bar empties. The result screen shows the payout,
    the NET, and the on-chain proof (start + delegate tx, order tx, settle tx).
-5. Want pain? **The Fog** hides your loot while a position is open; **The Leak**
+5. Want pain? **The Fog** hides your stake while a position is open; **The Leak**
    charges time for holding; **The Auditor** stacks both; **The Forge** (after
    clearing The Auditor) lets you pick leverage, entry and clock length.
 
@@ -99,10 +99,15 @@ docker-compose.yml    web + postgres, Traefik labels for Dokploy
   state write and the magic-program CPI in the same instruction with
   `ExternalAccountDataModified`); `settle` on base pays from the house and
   writes `PlayerProgress`.
+- **The entry is the stake.** Runs keep equity in credits where `1,000 = the
+  entry`: it starts at the entry and moves with the price at the vault's
+  leverage. Extract pays `stake ± PnL` (equity ÷ 1,000 × entry, capped by the
+  vault); a locked run pays 0. Entries escalate with difficulty: The Till
+  0.01 · The Fuse 0.02 · The Fog 0.03 · The Leak 0.04 · The Auditor 0.05 SOL.
 - First clear of each vault pays a one-time bonus of `2 × entry_fee` from the
   house on top of the payout (program `CLEAR_BONUS_MULT`, once per vault per
-  player). Loot is run equity, not a wallet balance: payout = entry × equity ÷
-  1,000, capped by the vault.
+  player). A clear needs at least one order (`trades > 0`); extracting flat
+  does not clear.
 - **One fixed leverage per vault**, escalating with difficulty: The Till 25×,
   The Fuse 100×, The Fog 150×, The Leak 200×, The Auditor 250× (program bound
   `MAX_LEVERAGE = 250`). There is no leverage selector in a run: `open_position`
@@ -207,8 +212,15 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
 
 **Custodial demo wallet.** Signup creates a random Solana keypair, keeps the
 secret encrypted (AES-256-GCM, `VAULT_MASTER_KEY`) and sends `FAUCET_LAMPORTS`
-(0.1 SOL) from the faucet wallet once. Devnet only, test funds, no real money.
-The faucet secret is NOT the program authority key.
+(0.1 SOL) from the faucet wallet once. After that, a refill is allowed every
+24h when the wallet is below the cheapest entry (0.01 SOL) — `POST /api/faucet`
+checks both client-side and server-side, and the button lives in PROFILE.
+Devnet only, test funds, no real money. The faucet secret is NOT the program
+authority key.
+- **Losses accumulate in the house, the faucet is the bank.** Entries go to the
+  house PDA, winners are paid from it, and the authority sweeps net losses to
+  the faucet wallet with `sweep_house` (`scripts/sweep_house.mts --keep 0.5`),
+  leaving the worst-case payout reserve of every vault plus the buffer.
 
 ### PWA
 

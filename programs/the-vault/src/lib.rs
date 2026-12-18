@@ -689,6 +689,34 @@ pub mod the_vault {
         });
         Ok(())
     }
+
+    /// ADMIN. Move the house's accumulated net losses to the faucet. The house
+    /// stays above the worst-case reserve of `vault` so any run can still be
+    /// paid out right after the sweep.
+    pub fn sweep_house(ctx: Context<SweepHouse>, amount: u64) -> Result<()> {
+        let floor = house_reserve(ctx.accounts.vault.entry_fee, ctx.accounts.vault.payout_cap_bps)?;
+        let house = ctx.accounts.house.to_account_info();
+        require!(amount > 0, VaultError::InvalidParam);
+        require!(
+            house.lamports().saturating_sub(amount) >= floor,
+            VaultError::HouseUnderfunded
+        );
+        let ix = system_instruction::transfer(
+            &ctx.accounts.house.key(),
+            ctx.accounts.faucet.key,
+            amount,
+        );
+        invoke_signed(
+            &ix,
+            &[
+                ctx.accounts.house.to_account_info(),
+                ctx.accounts.faucet.to_account_info(),
+                ctx.accounts.system_program.to_account_info(),
+            ],
+            &[&[HOUSE_SEED, &[ctx.bumps.house]]],
+        )?;
+        Ok(())
+    }
 }
 
 /// Worst-case lamports the house must be able to pay for one run (capped
@@ -733,6 +761,21 @@ pub struct UpdateVault<'info> {
     pub authority: Signer<'info>,
     #[account(mut, has_one = authority)]
     pub vault: Box<Account<'info, VaultConfig>>,
+}
+
+#[derive(Accounts)]
+pub struct SweepHouse<'info> {
+    pub authority: Signer<'info>,
+    /// Any vault owned by the authority; sets the reserve the house must keep.
+    #[account(has_one = authority)]
+    pub vault: Box<Account<'info, VaultConfig>>,
+    /// CHECK: house PDA that holds entries and pays winners
+    #[account(mut, seeds = [HOUSE_SEED], bump)]
+    pub house: UncheckedAccount<'info>,
+    /// CHECK: faucet wallet; only receives lamports
+    #[account(mut)]
+    pub faucet: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { bestMultiplier } from "@/lib/game";
 import { dailyInfo, formatCountdown } from "@/lib/daily";
 import type { Progress } from "@/lib/progress";
 import { VAULTS, type Vault } from "@/lib/vaults";
@@ -121,7 +120,6 @@ export default function MapScreen({
 
       <section className="map" aria-label="Vault map">
         {VAULTS.map((vault) => {
-          const best = progress.best[vault.id] ?? 0;
           const cleared = progress.cleared.includes(vault.id);
           const unlocked = vault.requires == null || progress.cleared.includes(vault.requires);
           const locked = Boolean(vault.locked) || !unlocked;
@@ -159,11 +157,9 @@ export default function MapScreen({
                     <span className={`best ${cleared ? "done" : ""}`}>
                       {cleared
                         ? "CLEARED"
-                        : best > 0
-                          ? `${bestMultiplier(best).toFixed(2)}×`
-                          : vault.custom
-                            ? "CUSTOM"
-                            : `${vault.entry.toFixed(2)} SOL`}
+                        : vault.custom
+                          ? `FROM ${vault.entry.toFixed(2)} SOL`
+                          : `${vault.entry.toFixed(2)} SOL`}
                     </span>
                   </>
                 )}

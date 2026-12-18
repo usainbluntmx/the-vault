@@ -8,6 +8,8 @@ export type UserRow = {
   wallet: string;
   secret_enc: string;
   faucet_sig: string | null;
+  faucet_at?: string | null;
+  faucet_pending?: boolean;
   upfront_lamports: number;
   banked: number;
   spent: number;
@@ -49,6 +51,8 @@ export function ensureSchema(): Promise<void> {
       await sql`alter table vault_users add column if not exists spent bigint not null default 0`;
       await sql`alter table vault_users add column if not exists runs bigint not null default 0`;
       await sql`alter table vault_users add column if not exists recovery_hash text`;
+      await sql`alter table vault_users add column if not exists faucet_at timestamptz`;
+      await sql`alter table vault_users add column if not exists faucet_pending boolean not null default false`;
       await sql`
         create table if not exists vault_sessions (
           token_hash text primary key,

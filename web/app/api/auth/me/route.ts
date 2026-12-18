@@ -23,6 +23,7 @@ export async function GET() {
       address: user.wallet,
       balance,
       funded: Boolean(user.faucet_sig),
+      faucetAt: user.faucet_at ?? null,
       email: user.email,
       stats: {
         banked: Number(user.banked ?? 0),

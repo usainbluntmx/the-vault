@@ -3,14 +3,7 @@
 import { useState } from "react";
 import { shareRunCard } from "@/lib/sharecard";
 import { track } from "@/lib/analytics";
-import {
-  bestMultiplier,
-  formatCredits,
-  formatMultiplier,
-  formatSolExact,
-  outcomeOf,
-  type Run,
-} from "@/lib/game";
+import { formatPnl, formatSolExact, outcomeOf, pnlOfEquity, type Run } from "@/lib/game";
 import type { Vault } from "@/lib/vaults";
 
 type Props = {
@@ -60,6 +53,7 @@ export default function ResultScreen({
   const entrySol = entry / 1e9;
   const baseSol = Math.max(0, paidSol - bonusSol);
   const net = paidSol - entrySol;
+  const pnl = pnlOfEquity(outcome.equity);
   const levLabel = leverage && leverage > 0 ? `${leverage}× ${sideUsed === -1 ? "SHORT" : "LONG"}` : "";
   const [shareState, setShareState] = useState<"idle" | "busy" | "shared" | "saved" | "error">(
     "idle",
@@ -74,10 +68,9 @@ export default function ResultScreen({
       vaultNum: String(vault.id + 1).padStart(2, "0"),
       extracted,
       reason: REASON[outcome.reason] ?? "BANKED",
-      pnl: run.bankroll > 0 ? (outcome.equity - run.bankroll) / run.bankroll : 0,
+      pnl,
       leverage,
       sideUsed,
-      depositRecovered: extracted && outcome.multiplier >= 1,
       cleared,
       dateLabel: new Date().toLocaleDateString("en-US", {
         month: "short",
@@ -95,14 +88,12 @@ export default function ResultScreen({
         {extracted ? "EXTRACTED" : "VAULT LOCKED"}
       </div>
 
-      <div className={`big mono ${extracted ? "good" : "bad"}`}>
-        {formatMultiplier(outcome.multiplier)}×
-      </div>
+      <div className={`big mono ${extracted && pnl >= 0 ? "good" : "bad"}`}>{formatPnl(pnl)}</div>
 
       <div className="payout mono">{extracted ? formatSolExact(paidSol) : "0.0000 SOL"}</div>
 
       <p className="reason">
-        {REASON[outcome.reason] ?? ""} · {formatCredits(outcome.equity)} LOOT
+        {REASON[outcome.reason] ?? ""}
         {levLabel ? ` · ${levLabel}` : ""}
       </p>
 
@@ -200,7 +191,7 @@ export default function ResultScreen({
                 : "SHARE RESULT"}
       </button>
 
-      <p className="fine">{best > 0 ? `BEST ${formatMultiplier(bestMultiplier(best))}×` : "DEVNET · TEST FUNDS"}</p>
+      <p className="fine">{best > 0 ? `BEST ${formatPnl(pnlOfEquity(best))}` : "DEVNET · TEST FUNDS"}</p>
     </main>
   );
 }

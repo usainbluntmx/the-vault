@@ -5,9 +5,11 @@ import Chart, { type PriceSample } from "./Chart";
 import {
   BANKROLL,
   equityOf,
-  formatCredits,
-  formatLoot,
+  formatPnl,
+  formatSol,
   formatSolExact,
+  pnlOfEquity,
+  stakeOf,
   timeLeftOf,
   type Run,
   type Side,
@@ -110,7 +112,8 @@ export default function RunScreen({
     now + run.costMs + Math.max(0, now - run.entryAt) * run.drain >= run.deadline;
   const multiplier = extractLocks ? 0 : Math.min(equity / BANKROLL, vault.capBps / 10_000);
   const payout = vault.entry * multiplier;
-  const delta = equity - run.bankroll;
+  const stake = stakeOf(vault, equity);
+  const pnl = pnlOfEquity(equity);
 
   const expired = left <= 0;
 
@@ -172,21 +175,20 @@ export default function RunScreen({
       <section className="readout">
         <div className="loot">
           <span className="loot-top">
-            <span className="k">LOOT</span>
-            {!hidden && delta !== 0 && (
+            <span className="k">STAKE</span>
+            {!hidden && pnl !== 0 && (
               <span
-                key={Math.round(delta * 100)}
-                className={`loot-delta mono ${delta > 0 ? "up" : "down"}`}
+                key={Math.round(pnl * 10000)}
+                className={`loot-delta mono ${pnl > 0 ? "up" : "down"}`}
               >
-                {delta > 0 ? "+" : "−"}
-                {Math.abs(delta).toFixed(2)}
+                {formatPnl(pnl)}
               </span>
             )}
           </span>
           <span
-            className={`v mono ${hidden ? "hidden" : delta > 0 ? "up" : delta < 0 ? "down" : ""}`}
+            className={`v mono ${hidden ? "hidden" : pnl > 0 ? "up" : pnl < 0 ? "down" : ""}`}
           >
-            {hidden ? "???" : formatLoot(equity)}
+            {hidden ? "???" : formatSol(stake)}
           </span>
         </div>
         <div className="readout-right">
@@ -195,7 +197,7 @@ export default function RunScreen({
           </span>
           <span className="burn mono">−{vault.cost}s / order</span>
           {practice && typeof botLoot === "number" && (
-            <span className="bot mono">BOT · {formatLoot(botLoot)}</span>
+            <span className="bot mono">BOT · {formatPnl(pnlOfEquity(botLoot))}</span>
           )}
         </div>
       </section>
@@ -270,7 +272,7 @@ export default function RunScreen({
           <div className="leave-card">
             <p className="leave-title">LEAVE THE VAULT?</p>
             <p className="leave-copy mono">
-              {practice ? "PRACTICE: NOTHING AT STAKE." : "YOUR ENTRY STAYS WITH THE HOUSE."}
+              {practice ? "PRACTICE: NOTHING AT STAKE." : "YOUR STAKE STAYS WITH THE HOUSE."}
             </p>
             <div className="leave-actions">
               <button type="button" className="ghost" onClick={() => setAskExit(false)}>

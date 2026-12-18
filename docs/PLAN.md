@@ -16,8 +16,8 @@ Verificado en devnet y en producción:
 - **Motor y contrato:** reloj, posición LONG/SHORT con apalancamiento, PnL, equity floor, `extract`/`lockdown`, delegación ER, `commit_run`, `settle` con payout == fórmula (±0 lamparks) y `lockdown` pagando 0. `cargo test` verde (9 tests).
 - **Instrucciones:** `init_vault`, `update_vault`, `start_run`, `start_run_custom` (The Forge), `delegate_run`, `open_position`, `close_position`, `extract`, `commit_run`, `lockdown`, `settle`.
 - **Bóvedas:** 5 de campaña + **The Forge** (custom: eliges leverage, entrada y reloj; se desbloquea limpiando The Auditor) + **The Bell** (teaser bloqueado de temporada 2).
-- **Web:** landing, MAP (5 nodos + Forge + candado), DOOR, RUN (gráfica, reloj, loot, LONG/SHORT, leverage, EXTRACT), RESULT (loot, loot multiplier con 3.er decimal cuando aplica, payout, proof on-chain), **Perfil**, **Ranks** (leaderboard global por net SOL), **How to play**, **dock** flotante estilo iOS, **Daily Vault** con tablero del día, tarjeta de resultado compartible (PNG: PnL % de toda la ronda, leverage grande, badge DEPOSIT RECOVERED/LOST; sin montos en SOL ni precios), SFX sintetizados + haptics con mute, PWA instalable (iOS/Android), UI móvil verificada 320→844 px.
-- **Cuentas:** custodiales con email+contraseña, faucet de 0.1 SOL por cuenta, sesión persistente, wallet chip; cuentas legacy descifrables (fallback sha256).
+- **Web:** landing, MAP (5 nodos + Forge + candado; entrada en SOL por bóveda), DOOR, RUN (gráfica, reloj, **STAKE en SOL + PnL %**, LONG/SHORT, leverage fijo, EXTRACT), RESULT (PnL %, payout, ledger ENTRY/PAYOUT/NET, proof on-chain), **Perfil**, **Ranks** (leaderboard global por net SOL), **How to play**, **dock** flotante estilo iOS, **Daily Vault** con tablero del día, tarjeta de resultado compartible (PNG: PnL % de toda la ronda + leverage + VAULT CLEARED/EXTRACTED/BANKED; sin montos en SOL, sin precios ni badge de depósito), SFX sintetizados + haptics con mute, PWA instalable (iOS/Android), UI móvil verificada 320→844 px.
+- **Cuentas:** custodiales con email+contraseña, faucet de 0.1 SOL por cuenta + refill cada 24 h si el wallet queda por debajo de la entrada mínima (0.01 SOL), sesión persistente, wallet chip; cuentas legacy descifrables (fallback sha256).
 - **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marca `ok:false` si la house baja de 1 SOL y la UI avisa), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres con `vault_results`; sweep de runs abandonadas; hardening de extracción (`extract-guard`) y de faucet (límite por IP + tope horas).
 - **Cuentas y producto:** registro/login custodial, código de recuperación de un solo uso, cambio de correo desde PROFILE, PRACTICE gratis contra un bot off-chain desde cada puerta, analytics propio (`vault_events`, `POST /api/events`, `GET /api/analytics`, `npm run stats`).
 - **Pruebas:** 20 tests JS (`npm test`, paridad motor local ↔ Rust), `tsc --noEmit` y `pnpm build` en verde, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
@@ -96,7 +96,9 @@ Off-chain (Postgres): `users` (wallet custodial cifrada, password hash), `sessio
 - La UI muestra el reloj como una barra; cada orden le arranca un segmento visible.
 - La codicia es el reloj: no hay timer pasivo que puedas ignorar, cada decisión lo acerca.
 
-**Payout:** `entry_fee × equity / bankroll`, con tope `payout_cap_bps`. Si `Locked`, 0. `cleared` si `equity × 10000 >= bankroll × clear_bps`. `bankroll = 1,000` créditos (loot 1,000 = 1.00× de la entrada).
+**Payout:** el modelo es *la entrada es el stake*: `equity` se mide en créditos con `bankroll = 1,000` = la entrada, así que el stake en SOL es `entry_fee × equity / bankroll` (equity 1,000 = entrada exacta). Payout = `entry_fee × equity / bankroll`, con tope `payout_cap_bps`; si `Locked`, 0. `cleared` si `run.trades > 0` y `equity × 10000 >= bankroll × clear_bps`.
+
+**Faucet = banco, house = caja:** las entradas entran al `house`, los premios salen de ahí, y la autoridad barre las pérdidas netas al wallet del faucet con `sweep_house(amount)` (`scripts/sweep_house.mts --keep 0.5`), dejando la reserva de peor caso de todas las bóvedas + el buffer.
 
 ---
 
@@ -105,10 +107,10 @@ Off-chain (Postgres): `users` (wallet custodial cifrada, password hash), `sessio
 | id | Nombre | Activo | Duración | Costo/orden | Lev. máx | Modificador | Entrada | Tope | Clear |
 |---|---|---|---|---|---|---|---|---|---|
 | 0 | **The Till** | SOL | 90 s | 5 s | 25× | — | 0.01 SOL | 1.10× | 1.00× |
-| 1 | **The Fuse** | SOL | 70 s | 10 s | 100× | — | 0.01 SOL | 1.50× | 1.05× |
-| 2 | **The Fog** | BTC | 100 s | 6 s | 150× | `HIDDEN_LOOT` | 0.01 SOL | 2.00× | 1.05× |
-| 3 | **The Leak** | ETH | 90 s | 5 s | 200× | `HOLD_DRAIN` | 0.02 SOL | 2.00× | 1.05× |
-| 4 | **The Auditor** | SOL | 80 s | 8 s | 250× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.02 SOL | 3.00× | 1.10× |
+| 1 | **The Fuse** | SOL | 70 s | 10 s | 100× | — | 0.02 SOL | 1.50× | 1.05× |
+| 2 | **The Fog** | BTC | 100 s | 6 s | 150× | `HIDDEN_LOOT` | 0.03 SOL | 2.00× | 1.05× |
+| 3 | **The Leak** | ETH | 90 s | 5 s | 200× | `HOLD_DRAIN` | 0.04 SOL | 2.00× | 1.05× |
+| 4 | **The Auditor** | SOL | 80 s | 8 s | 250× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.05 SOL | 3.00× | 1.10× |
 | 5 | **The Forge** | SOL | 30–180 s (eliges) | 5 s | 50/100/200× (elige, fijo por ronda) | `CUSTOM` (entrada 0.01/0.02/0.05) | eliges | 2.00× | 1.00× |
 | 6 | **The Bell** | — | — | — | — | teaser | — | — | — |
 
@@ -121,10 +123,10 @@ Segunda temporada (solo arte, bloqueado): **The Bell**.
 
 Cuatro pantallas de juego, una acción primaria cada una:
 
-1. **MAP** — camino con 5 nodos + Forge + candado, avatar, calaveras de dificultad, mejor loot; Daily Vault y acceso a Ranks. Tocar un nodo. Cero párrafos.
+1. **MAP** — camino con 5 nodos + Forge + candado, avatar, calaveras de dificultad, **monto de entrada en SOL**; Daily Vault y acceso a Ranks. Tocar un nodo. Cero párrafos.
 2. **DOOR** — nombre, **una** regla en 3–5 palabras, entrada, un botón `ENTER`.
-3. **RUN** — gráfica de precio, barra de reloj, loot, `LONG` / `SHORT`, leverage fijo de la bóveda, `EXTRACT`. Nada más. El leverage no se elige en la ronda (solo en The Forge, en la puerta).
-4. **RESULT** — loot multiplier (2 decimales + tercero si aplica), payout, ledger ENTRY/PAYOUT/NET, proof on-chain, `RETRY` / `MAP` / compartir tarjeta.
+3. **RUN** — gráfica de precio, barra de reloj, `STAKE` en SOL con PnL %, `LONG` / `SHORT`, leverage fijo de la bóveda, `EXTRACT` con payout. Nada más. El leverage no se elige en la ronda (solo en The Forge, en la puerta).
+4. **RESULT** — PnL % grande (sin tope, con leverage dentro), payout, ledger ENTRY/PAYOUT/NET, leverage usado, proof on-chain, `RETRY` / `MAP` / compartir tarjeta.
 
 Además: landing, auth, Perfil, Ranks, How to play, dock flotante.
 

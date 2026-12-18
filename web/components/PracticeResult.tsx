@@ -1,6 +1,6 @@
 "use client";
 
-import { formatLoot, outcomeOf, type Run } from "@/lib/game";
+import { formatPnl, outcomeOf, pnlOfEquity, type Run } from "@/lib/game";
 import type { Vault } from "@/lib/vaults";
 
 type Props = {
@@ -22,17 +22,17 @@ export default function PracticeResult({ vault, mine, bot, onRetry, onMap }: Pro
   return (
     <main className="result practice-result">
       <div className="verdict good">PRACTICE</div>
-      <div className={`big mono ${won ? "good" : "bad"}`}>{formatLoot(mineLoot)}</div>
-      <p className="reason">YOUR LOOT · {vault.name}</p>
+      <div className={`big mono ${won ? "good" : "bad"}`}>{formatPnl(pnlOfEquity(mineLoot))}</div>
+      <p className="reason">YOUR ROUND · {vault.name}</p>
 
       <dl className="ledger mono">
         <div>
           <dt>YOU</dt>
-          <dd>{formatLoot(mineLoot)}</dd>
+          <dd>{formatPnl(pnlOfEquity(mineLoot))}</dd>
         </div>
         <div>
           <dt>BOT</dt>
-          <dd>{formatLoot(botLoot)}</dd>
+          <dd>{formatPnl(pnlOfEquity(botLoot))}</dd>
         </div>
         <div className={`net ${won ? "up" : tie ? "" : "down"}`}>
           <dt>RESULT</dt>

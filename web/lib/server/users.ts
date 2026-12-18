@@ -43,7 +43,7 @@ export async function createUser(emailRaw: string, password: string): Promise<Ne
   const rows = await sql<UserRow[]>`
     insert into vault_users (email, password_hash, recovery_hash, wallet, secret_enc)
     values (${email}, ${passwordHash}, ${recoveryHash(recoveryCode)}, ${keypair.publicKey.toBase58()}, ${enc})
-    returning id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, banked, spent, runs, created_at
+    returning id, email, password_hash, wallet, secret_enc, faucet_sig, faucet_at, upfront_lamports, banked, spent, runs, created_at
   `;
   return { user: rows[0], keypair, recoveryCode };
 }
@@ -64,7 +64,7 @@ export async function resetWithRecovery(
   if (normalized.length !== 12) return null;
   const sql = db();
   const rows = await sql<UserRow[]>`
-    select id, email, password_hash, recovery_hash, wallet, secret_enc, faucet_sig,
+    select id, email, password_hash, recovery_hash, wallet, secret_enc, faucet_sig, faucet_at,
            upfront_lamports, banked, spent, runs, created_at
     from vault_users where email = ${email} limit 1
   `;
@@ -100,7 +100,7 @@ export async function login(emailRaw: string, password: string): Promise<UserRow
   const email = emailRaw.trim().toLowerCase();
   const sql = db();
   const rows = await sql<UserRow[]>`
-    select id, email, password_hash, wallet, secret_enc, faucet_sig, upfront_lamports, banked, spent, runs, created_at
+    select id, email, password_hash, wallet, secret_enc, faucet_sig, faucet_at, upfront_lamports, banked, spent, runs, created_at
     from vault_users where email = ${email} limit 1
   `;
   const user = rows[0];
@@ -109,28 +109,42 @@ export async function login(emailRaw: string, password: string): Promise<UserRow
 }
 
 /**
- * Atomically reserve the one-time faucet for a user. Returns false when the
- * faucet was already claimed (or is mid-flight), so parallel requests can't
- * both pass the check and drain the faucet twice.
+ * Atomically reserve a faucet claim. Without `reclaimBefore` it only fires for
+ * an account that never received the faucet; with it, it also allows a refill
+ * when the last funding is older than that cutoff. `faucet_pending` keeps
+ * parallel requests from draining the faucet twice.
  */
-export async function claimFaucet(userId: number): Promise<boolean> {
+export async function claimFaucet(userId: number, reclaimBefore: Date | null = null): Promise<boolean> {
   const sql = db();
-  const rows = await sql<{ id: number }[]>`
-    update vault_users set faucet_sig = 'pending'
-    where id = ${userId} and faucet_sig is null
-    returning id
-  `;
+  const rows = reclaimBefore
+    ? await sql<{ id: number }[]>`
+        update vault_users set faucet_pending = true
+        where id = ${userId} and faucet_pending = false
+          and faucet_sig is not null and faucet_sig <> 'pending'
+          and (faucet_at is null or faucet_at <= ${reclaimBefore})
+        returning id
+      `
+    : await sql<{ id: number }[]>`
+        update vault_users set faucet_pending = true
+        where id = ${userId} and faucet_pending = false and faucet_sig is null
+        returning id
+      `;
   return rows.length > 0;
 }
 
 export async function releaseFaucet(userId: number): Promise<void> {
   const sql = db();
-  await sql`update vault_users set faucet_sig = null where id = ${userId} and faucet_sig = 'pending'`;
+  await sql`update vault_users set faucet_pending = false where id = ${userId} and faucet_pending = true`;
 }
 
 export async function recordFaucet(userId: number, sig: string, lamports: number): Promise<void> {
   const sql = db();
-  await sql`update vault_users set faucet_sig = ${sig}, upfront_lamports = ${lamports} where id = ${userId}`;
+  await sql`
+    update vault_users
+    set faucet_sig = ${sig}, faucet_at = now(), faucet_pending = false,
+        upfront_lamports = upfront_lamports + ${lamports}
+    where id = ${userId}
+  `;
 }
 
 /** Remember a started run so a server sweep can close it if the tab is lost. */
@@ -272,7 +286,7 @@ export async function userFromToken(token: string): Promise<UserRow | null> {
   await ensureSchema();
   const sql = db();
   const rows = await sql<UserRow[]>`
-    select u.id, u.email, u.password_hash, u.wallet, u.secret_enc, u.faucet_sig, u.upfront_lamports, u.banked, u.spent, u.runs, u.created_at
+    select u.id, u.email, u.password_hash, u.wallet, u.secret_enc, u.faucet_sig, u.faucet_at, u.upfront_lamports, u.banked, u.spent, u.runs, u.created_at
     from vault_sessions s
     join vault_users u on u.id = s.user_id
     where s.token_hash = ${sha256Hex(token)} and s.expires_at > now()

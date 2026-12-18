@@ -83,8 +83,8 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Tutorial vault: cheap orders, no tricks.",
       "Every order (open or close) burns 5 seconds.",
-      "Loot is your equity: starts at 1,000 and moves with the price.",
-      "Payout = entry × loot ÷ 1,000. Clear at 1.00×; cap 1.10×.",
+      "Your stake is the {ENTRY} SOL entry; it moves with SOL's price at {LEV}×.",
+      "Extract for your stake ± PnL. Clear at break-even; max +10%.",
     ],
   },
   {
@@ -96,34 +96,34 @@ const SEEDS: Omit<Vault, "entry">[] = [
     duration: 70,
     cost: 10,
     leverage: 100,
-    entryLamports: 10_000_000,
+    entryLamports: 20_000_000,
     capBps: 15_000,
     clearBps: 10_500,
     brief: [
       "Few orders fit before the clock dies.",
       "Each order burns 10 seconds. The vault trades at {LEV}×.",
-      "Loot is your equity: moves up and down with the price while you hold.",
-      "Payout = entry × loot ÷ 1,000. Clear at 1.05×; cap 1.50×.",
+      "Your stake is the {ENTRY} SOL entry; while you hold it follows the price.",
+      "Extract for your stake ± PnL. Target +5%; max +50%.",
     ],
   },
   {
     id: 2,
     name: "The Fog",
     asset: "BTC",
-    rule: "YOU CANNOT SEE YOUR LOOT",
+    rule: "YOU CANNOT SEE YOUR STAKE",
     skulls: 2,
     duration: 100,
     cost: 6,
     leverage: 150,
-    entryLamports: 10_000_000,
+    entryLamports: 30_000_000,
     capBps: 20_000,
     clearBps: 10_500,
     hiddenLoot: true,
     brief: [
-      "Trades BTC. While a position is open your loot reads ???.",
-      "Close the position to reveal your equity.",
-      "Trades at {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
-      "Clear at 1.05×; cap 2.00×.",
+      "Trades BTC. While a position is open your stake reads ???.",
+      "Close the position to reveal your stake.",
+      "Trades at {LEV}× leverage.",
+      "Extract for your stake ± PnL. Target +5%; max +100%.",
     ],
   },
   {
@@ -135,15 +135,15 @@ const SEEDS: Omit<Vault, "entry">[] = [
     duration: 90,
     cost: 5,
     leverage: 200,
-    entryLamports: 20_000_000,
+    entryLamports: 40_000_000,
     capBps: 20_000,
     clearBps: 10_500,
     holdDrain: true,
     brief: [
       "Trades ETH. Every second holding a position burns 1 extra second.",
-      "Close early to stop the bleed.",
-      "Trades at {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
-      "Clear at 1.05×; cap 2.00×.",
+      "Close early to stop the bleed. Trades at {LEV}×.",
+      "Your stake is the {ENTRY} SOL entry: it moves with the price while you hold.",
+      "Extract for your stake ± PnL. Target +5%; max +100%.",
     ],
   },
   {
@@ -155,16 +155,16 @@ const SEEDS: Omit<Vault, "entry">[] = [
     duration: 80,
     cost: 8,
     leverage: 250,
-    entryLamports: 20_000_000,
+    entryLamports: 50_000_000,
     capBps: 30_000,
     clearBps: 11_000,
     hiddenLoot: true,
     holdDrain: true,
     brief: [
-      "Everything at once: hidden loot and holding drain.",
-      "Orders burn 8s; each second held burns 1 more.",
-      "Trades at {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
-      "Clear at 1.10×; cap 3.00×.",
+      "Everything at once: hidden stake and holding drain.",
+      "Orders burn 8s; each second held burns 1 more. Trades at {LEV}×.",
+      "Your stake is the {ENTRY} SOL entry; it follows SOL's price while you hold.",
+      "Extract for your stake ± PnL. Target +10%; max +200%.",
     ],
   },
   {
@@ -184,8 +184,8 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "You choose the leverage, the entry and the clock.",
       "Your leverage is locked for the whole run. The entry is your stake.",
-      "Payout = entry × loot ÷ 1,000, cap 2.00×.",
-      "Clear at 1.00×: the first clear pays a bonus of 2× entry.",
+      "Extract for your stake ± PnL. Max +100% (2× the stake).",
+      "Clear at break-even: the first clear pays a bonus of 2× the entry.",
     ],
   },
   {
@@ -208,7 +208,9 @@ export const VAULTS: Vault[] = SEEDS.map((seed) => ({
   ...seed,
   entry: seed.entryLamports / LAMPORTS_PER_SOL,
   // Keep leverage copy in sync with the table instead of hardcoding it.
-  brief: seed.brief?.map((line) => line.replace("{LEV}", String(seed.leverage))),
+  brief: seed.brief?.map((line) =>
+    line.replace("{LEV}", String(seed.leverage)).replace("{ENTRY}", (seed.entryLamports / LAMPORTS_PER_SOL).toFixed(2)),
+  ),
 }));
 
 

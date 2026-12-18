@@ -24,6 +24,7 @@ export type Me = {
   address?: string;
   balance?: number;
   funded?: boolean;
+  faucetAt?: string | null;
   email?: string;
   stats?: { banked: number; spent: number; runs: number };
   progress?: { best: number[]; cleared: number; runs: number };

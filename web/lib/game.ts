@@ -165,6 +165,24 @@ export function bestMultiplier(bestEquity: number): number {
   return bestEquity / BANKROLL;
 }
 
+/** PnL as a fraction of the stake: +0.0055 is +0.55%. Locked runs return −1. */
+export function pnlOfEquity(equity: number): number {
+  return equity / BANKROLL - 1;
+}
+
+/** Player's money in SOL for a given equity (credits): the entry is the stake. */
+export function stakeOf(vault: Pick<Vault, "entry">, equity: number): number {
+  return (vault.entry * equity) / BANKROLL;
+}
+
+/** "+0.55%" / "−1.39%" / "−100%". */
+export function formatPnl(frac: number): string {
+  const p = frac * 100;
+  const abs = Math.abs(p);
+  const digits = abs >= 100 ? 0 : abs < 10 ? 2 : 1;
+  return `${p >= 0 ? "+" : "−"}${abs.toFixed(digits)}%`;
+}
+
 export function isCleared(run: Run): boolean {
   return (
     run.status === "extracted" &&

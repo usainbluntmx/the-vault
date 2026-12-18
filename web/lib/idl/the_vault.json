@@ -966,6 +966,71 @@
       ]
     },
     {
+      "name": "sweep_house",
+      "docs": [
+        "ADMIN. Move the house's accumulated net losses to the faucet. The house",
+        "stays above the worst-case reserve of `vault` so any run can still be",
+        "paid out right after the sweep."
+      ],
+      "discriminator": [
+        76,
+        35,
+        116,
+        215,
+        96,
+        66,
+        224,
+        19
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "Any vault owned by the authority; sets the reserve the house must keep."
+          ]
+        },
+        {
+          "name": "house",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  117,
+                  115,
+                  101
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "faucet",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "update_vault",
       "docs": [
         "BASE. Authority-only retune of a vault (durations, costs, caps, feed).",

@@ -68,3 +68,10 @@ cd web && npm test && npx tsc --noEmit                      # 20 tests, paridad
 node web/scripts/retune-vaults.mts                          # update_vault + readback
 node scripts/tune.mts --runs 10000                           # tabla post-cambio
 ```
+
+## Modelo de stake y entradas (18 dic 2026)
+
+- La unidad visible es **SOL**, no puntos: `bankroll = 1,000` créditos sigue siendo el contador interno, pero `1,000 = la entrada`. Stake en SOL = `entry × equity / 1,000`; el PnL % = `equity / 1,000 − 1` (sin tope; el tope solo recorta el payout).
+- Entradas escalonadas con la dificultad: Till 0.01 · Fuse 0.02 · Fog 0.03 · Leak 0.04 · Auditor 0.05 SOL (Forge: 0.01/0.02/0.05). Faucet 0.1 SOL por cuenta + refill cada 24 h si el wallet queda < 0.01 SOL.
+- `sweep_house(amount)` (autoridad) mueve las pérdidas netas del `house` al wallet del faucet; deja `house_reserve` de la bóveda de referencia + buffer (`--keep 0.5`).
+- Clear ya exige `trades > 0` en el programa: entrar y extraer sin operar devuelve la entrada pero no dispara el bonus de primer clear.

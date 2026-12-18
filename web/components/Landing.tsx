@@ -4,7 +4,7 @@ import { VAULTS } from "@/lib/vaults";
 const STEPS = [
   { n: "01", t: "ENTER", d: "Pick a vault. Pay the entry." },
   { n: "02", t: "TRADE", d: "Long or short. Every order costs seconds." },
-  { n: "03", t: "EXTRACT", d: "Bank the loot before the clock hits zero." },
+  { n: "03", t: "EXTRACT", d: "Bank your stake ± PnL before the clock hits zero." },
 ];
 
 const TECH = [
@@ -35,7 +35,7 @@ export default function Landing() {
           THE <span>VAULT</span> CLOSES.
         </h1>
         <p className="l-sub">
-          Every order burns clock. The loot is yours only if you bank it in time.
+          Every order burns clock. Your stake is yours only if you bank it in time.
         </p>
         <div className="l-cta-row">
           <Link href="/play" className="cta l-cta">
