@@ -220,3 +220,24 @@ y el pipeline de deploy en Dokploy.
 
 ### P2 — antes de mainnet (fuera de alcance hoy)
 11. Auditoría del programa, autoridad de upgrade en multisig, revisión legal de dinero real, liquidez/economía de la house con SOL real, verificación de correo/captcha en faucet (si existiera), backups gestionados de Postgres y monitoreo/uptime externo.
+
+## Hardening post-revisión (18 dic 2026)
+
+Revisión backend/on-chain sobre `0ceb784`; corregido y desplegado en `d9ca0d6` + `fc76a56`:
+
+- **N1** `rescueRun` ya no da por cerrada una run con estado incierto: si el router no responde, sigue delegada, falta `fqdn`, el ER no responde o la cuenta sigue en el Delegation Program, devuelve `active` y se reintenta en el siguiente sweep. Solo devuelve `gone` cuando el router confirma que no está delegada y la cuenta ya no existe.
+- **N2** `startRun` acepta `onPrepared` / `onSent`: la run se registra en `vault_runs` **antes** de enviar la tx y la entrada se anota como gastada en cuanto la tx confirma, aunque la delegación dé `delegation_timeout`. El sweep la encuentra.
+- **N3** `/api/run/settle` devuelve el resultado guardado (`vault_results.nonce`) si la run ya la liquidó el sweep, con `status`, `equity`, `paid`, `entryFee`, `cleared`, `best` y `runs`.
+- **← en RUN**: ya no borra el nonce local; la run queda registrada y el sweep (o un reload) puede liquidarla. Al salir, el diálogo sigue avisando que el stake queda con el house.
+- **N4** `sweep_house` sin cuenta `vault`: la autoridad se valida contra `ADMIN`, el destino está fijo en `FAUCET` (`constants.rs`) y la reserva mínima es la de peor caso program-wide (`CUSTOM_MAX_ENTRY` × `MAX_PAYOUT_CAP_BPS` + bonus + rent = 0.351 SOL). Script `scripts/sweep_house.mts` actualizado.
+- **N6** El presupuesto horario del faucet solo cuenta envíos reales (`faucetBudgetAvailable/Take/Refund`): se reserva tras `claimFaucet` y se devuelve si la transferencia falla.
+- **Extra** `settleRun` decodifica el evento `Settled` (el coder de Anchor devuelve `settled` en minúsculas; antes siempre caía al fallback por delta de saldo) y el fallback calcula `cleared` de esta run desde la cuenta `Run` en vez del bit histórico de `PlayerProgress`. `addRunStats` ya no cuenta `runs` dos veces por run (una al iniciar y otra al liquidar).
+
+Queda abierto / aceptado a propósito:
+
+- **N5** La recarga del faucet cada 24 h se puede usar moviendo el SOL a otra wallet (limitación del modelo; el presupuesto global y el cooldown lo acotan).
+- **N7** `/api/events` sigue aceptando eventos sin sesión (rate limit 120/min por IP); `/api/analytics` acepta token por query.
+- **N8** El código de recuperación se guarda con SHA-256 sin salt (~59 bits).
+- **N10** La reserva de la house cubre una run en el peor caso, no varias simultáneas (el sweep deja 0.4 SOL, ~1 run de Auditor + margen).
+- Progresión de campaña: Till–Auditor son bóvedas paralelas por diseño; solo The Forge exige limpiar The Auditor.
+- Deseables: VRF / Private Ephemeral Rollups, WebSocket para el precio, overrides de `toml`, video demo 40–60 s.
