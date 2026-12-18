@@ -1,9 +1,9 @@
 /**
- * Paridad entre el mock del cliente y la matemática del programa.
- * Los vectores son los mismos de `programs/the-vault/src/state.rs` y
- * `programs/the-vault/tests/flow.rs`, escalados de 1e9 a créditos.
+ * Parity between the client mock and the program math.
+ * The vectors are the same ones in `programs/the-vault/src/state.rs` and
+ * `programs/the-vault/tests/flow.rs`, scaled from 1e9 to credits.
  *
- *   node --test lib/__tests__/parity.test.ts   (o `npm test`)
+ *   node --test lib/__tests__/parity.test.ts   (or `npm test`)
  */
 
 import test from "node:test";

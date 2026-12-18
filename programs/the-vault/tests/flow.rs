@@ -1,7 +1,7 @@
-//! Flujo base en LiteSVM: `init_vault` -> `start_run` -> `settle`, las órdenes
-//! del ER (`open_position` / `close_position`) y los casos de abuso.
+//! Base flow in LiteSVM: `init_vault` -> `start_run` -> `settle`, the ER orders
+//! (`open_position` / `close_position`) and the abuse cases.
 //!
-//! Sin devnet, sin lamports reales, sin commits.
+//! No devnet, no real lamports, no commits.
 //!
 //!   cargo test -p the-vault --test flow -- --nocapture
 

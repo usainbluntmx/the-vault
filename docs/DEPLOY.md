@@ -22,9 +22,13 @@ on first query: no init scripts, no migration step.
 | `POSTGRES_PASSWORD` | db password | long random; in the env file |
 | `FAUCET_SECRET_KEY` | base64 of the 64-byte faucet secret | NOT the authority key; in the env file |
 | `FAUCET_LAMPORTS` | lamports sent per new account | default `100000000` (0.1 SOL) |
+| `FAUCET_MAX_PER_HOUR` | global hourly faucet budget | default `20` sends |
 | `VAULT_MASTER_KEY` | base64 32 bytes | encrypts custodial wallets; never rotate without a migration |
 
-Faucet wallet: `4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB` (2 SOL devnet at handoff).
+Faucet wallet: `4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB` (devnet, test funds).
+House PDA: `EbSMvCR3UfxKTGgRMTmVSA8V7Q4XmPHJ2sMdwZKUPxmo` — keep it funded
+(~4–5 SOL before a demo or judging; the program requires a 0.351 SOL worst-case
+reserve on sweep, and concurrent winning runs need more headroom).
 
 ## 1. Dokploy
 
@@ -42,24 +46,32 @@ the panel and set `DATABASE_URL` to its **internal** URL.
 
 ```bash
 curl -s https://<domain>/api/health
-# expect: {"ok":true,"db":"ok","house":"0.x SOL","env":{"faucet":true,"master":true}}
+# expect: {"ok":true,"db":"ok","house":"4.9 SOL","env":{"faucet":true,"master":true}}
+# ok:false when the house drops below 0.4 SOL (worst-case reserve is 0.351 SOL)
 
 curl -sI https://<domain>/manifest.webmanifest | head -3   # 200, application/manifest+json
 curl -s https://<domain>/sw.js | head -3                   # service worker served
 ```
 
 1. `GET /api/auth/me` → `{"signedIn":false}` before login.
-2. Open the app (`/` is the landing) → `PLAY NOW` → auth screen → sign up with a
-   real email + 8+ char password.
-   Expect: API 201, faucet transfer visible on the account, map shows `0.10 SOL` entry lines.
+2. Open the landing (`/`) → **TRY FREE · NO ACCOUNT** creates a guest wallet and
+   drops you on the map with `0.100 SOL`; the guest credentials live in
+   `localStorage` (`vault_guest_v1`) and **CONTINUE AS GUEST** resumes them later.
+   Alternatively **PLAY WITH EMAIL** → sign up with any email + 8+ char password
+   (API 201; shows a one-time recovery code).
 3. Play The Till: ENTER (waits delegation) → LONG → CLOSE → EXTRACT.
-   Expect RESULT screen with `EXTRACTED`, payout ≈ 0.01 SOL × equity/1000 (cap 1.10×),
-   and `VAULT CLEARED` when equity ≥ 1000.
-4. Let The Fuse run out: expect `VAULT LOCKED`, `0.000 SOL`, house keeps the entry.
-5. Reload the page: progress (best/cleared) comes from `PlayerProgress` on-chain.
-6. Phone: open in Safari → Share → Add to Home Screen → launch standalone.
+   Expect the RESULT screen with `EXTRACTED`, a PnL % (e.g. `+0.23%`), the
+   ENTRY/PAYOUT/BONUS/NET ledger, and `VAULT CLEARED` only when this run cleared.
+4. Let a run time out: expect `VAULT LOCKED`, `−100%`, payout 0; the house keeps the entry.
+5. Reload the page: progress (best / cleared) comes from `PlayerProgress` on-chain.
+6. Guest / shared device: SIGN OUT removes the saved run; a saved run belonging
+   to another wallet is discarded on resume.
+7. Faucet refill: PROFILE shows `REFILL IN 24h` / `REFILL 0.1 SOL` (only when the
+   wallet is under 0.01 SOL and 24h passed since the last grant).
+8. Phone: open in Safari → Share → Add to Home Screen → launch standalone.
    Android Chrome: `INSTALL APP` chip under the map.
-7. Check the faucet: `solana balance 4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB --url devnet`.
+9. Check balances: `solana balance 4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB --url devnet`
+   and `solana balance EbSMvCR3UfxKTGgRMTmVSA8V7Q4XmPHJ2sMdwZKUPxmo --url devnet`.
 
 If a run gets stuck delegated (browser closed mid-run):
 
@@ -67,21 +79,24 @@ If a run gets stuck delegated (browser closed mid-run):
 cd web && RUN=<run pda> NONCE=<u64> node scripts/rescue-run.mts   # lockdown + commit + settle
 ```
 
+(Usually not needed: the server sweep in `/api/auth/me` settles abandoned runs.)
+
 ## 3. Operations
 
 ```bash
 export PATH="$HOME/.local/bin:$HOME/.local/share/solana/install/active_release/bin:$PATH"
 # top up the faucet (from the deploy wallet)
 solana transfer --url https://api.devnet.solana.com 4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB 2
-# top up the house (payouts) — house PDA:
-solana transfer --url https://api.devnet.solana.com EbSMvCR3UfxKTGgRMTmVSA8V7Q4XmPHJ2sMdwZKUPxmo 0.5
+# top up the house (payouts) — house PDA; keep 4–5 SOL around demos/judging:
+solana transfer --url https://api.devnet.solana.com EbSMvCR3UfxKTGgRMTmVSA8V7Q4XmPHJ2sMdwZKUPxmo 4.5
 # retune live vaults after editing web/lib/vaults.ts
 cd web && node scripts/retune-vaults.mts && cd ..
 # upgrade the program (SBPF v3 build)
 cd programs/the-vault && cargo-build-sbf --arch v3 --sbf-out-dir ../../target/deploy && cd ../..
+anchor idl build -o target/idl/the_vault.json && cp target/idl/the_vault.json web/lib/idl/
 solana program deploy target/deploy/the_vault.so --program-id target/deploy/the_vault-keypair.json --url https://api.devnet.solana.com
 
-# sweep net losses from the house to the faucet (keeps the worst-case reserve + buffer)
+# sweep net losses from the house to the faucet (keeps the 0.351 SOL reserve + buffer)
 cd web && node scripts/sweep_house.mts --keep 0.5
 ```
 
@@ -92,15 +107,24 @@ own Postgres you additionally get scheduled backups to S3.
 
 - Custodial wallets: the server can sign for users; `VAULT_MASTER_KEY` compromise
   exposes every demo wallet. Devnet play money only.
-- Password reset uses a one-time **recovery code** shown at signup (12 chars, sha256-hashed in `vault_users.recovery_hash`, rotated on use, sessions revoked). There is no email delivery: if the user lost both password and code, the account is unrecoverable without a DB intervention. Signed-in users can issue a fresh code from PROFILE.
-- Faucet has no email verification/captcha: one 0.1 SOL transfer per account.
-  Rate limits key on `CF-Connecting-IP` (or the proxy-appended X-Forwarded-For
-  hop), and a global hourly budget (`FAUCET_MAX_PER_HOUR`, default 20 grants)
-  caps total exposure. Keep the faucet wallet ~2 SOL, not more.
-- `init_vault`/`update_vault` are restricted to the deployment authority and to
-  the known Pyth feeds (`ADMIN`/`is_allowed_feed` in `constants.rs`).
+- Password reset uses a one-time **recovery code** shown at signup (12 chars,
+  sha256-hashed in `vault_users.recovery_hash`, rotated on use, sessions revoked).
+  There is no email delivery: if the user lost both password and code, the account
+  is unrecoverable without a DB intervention. Signed-in users can issue a fresh
+  code from PROFILE (asks for the current password).
+- Faucet has no email verification/captcha: 0.1 SOL per account, plus a 24h refill
+  when the wallet is below the cheapest entry (0.01 SOL). Rate limits key on
+  `CF-Connecting-IP` (or the proxy-appended X-Forwarded-For hop), and a global
+  hourly budget (`FAUCET_MAX_PER_HOUR`, default 20 sends) caps total exposure.
+  Keep the faucet wallet ~2 SOL, not more.
+- `init_vault` / `update_vault` / `sweep_house` are restricted to the deployment
+  authority (`ADMIN`), vaults may only point at the three known Pyth feeds
+  (`is_allowed_feed`), and `sweep_house` can only send to the pinned `FAUCET`.
+- Price freshness on chain: `MAX_PRICE_AGE_SECS = 3`.
 - The extract API validates the client-built tx before co-signing
   (`lib/server/extract-guard.ts`): single instruction on our program, `extract`
   discriminator + matching nonce, payer == run's session (also fee payer),
   player == custodial wallet, run == its PDA, exactly two signers. The program
   still enforces ownership, clock and single-use.
+- Guest mode stores the random guest email/password in `localStorage`; treating
+  that key as sensitive matters only on shared devices (acceptable on devnet).

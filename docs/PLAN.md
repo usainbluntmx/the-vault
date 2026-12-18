@@ -1,261 +1,254 @@
-# THE VAULT — plan de implementación
+# THE VAULT — implementation plan
 
-**Programa:** `the_vault` · `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — **desplegado en devnet** (15 dic 21:47 CET; upgrade con `commit_run` a las 23:11 CET)
+**Program:** `the_vault` · `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — **deployed on devnet**
 **Web:** https://the-vault.zerotwolabs.xyz (Dokploy, `docker-compose.yml`, `docs/DEPLOY.md`)
-**Workspace:** `~/work/the-vault` — git inicializado el 15 dic
-**Última actualización de este plan:** 17 dic 2026
+**Workspace:** `~/work/the-vault` — git initialized Dec 15, 2026
+**Last updated:** Dec 18, 2026
 
-**Objetivo en una frase:** un juego solo, de runs de 90 segundos, donde cada trade te cuesta reloj y tienes que extraer antes de que la bóveda se cierre; cinco bóvedas en un mapa, una por verbo, la última como boss.
-
----
-
-## 0. Estado actual (17 dic 2026)
-
-Verificado en devnet y en producción:
-
-- **Motor y contrato:** reloj, posición LONG/SHORT con apalancamiento, PnL, equity floor, `extract`/`lockdown`, delegación ER, `commit_run`, `settle` con payout == fórmula (±0 lamparks) y `lockdown` pagando 0. `cargo test` verde (9 tests).
-- **Instrucciones:** `init_vault`, `update_vault`, `start_run`, `start_run_custom` (The Forge), `delegate_run`, `open_position`, `close_position`, `extract`, `commit_run`, `lockdown`, `settle`.
-- **Bóvedas:** 5 de campaña + **The Forge** (custom: eliges leverage, entrada y reloj; se desbloquea limpiando The Auditor) + **The Bell** (teaser bloqueado de temporada 2).
-- **Web:** landing, MAP (5 nodos + Forge + candado; entrada en SOL por bóveda), DOOR, RUN (gráfica, reloj, **STAKE en SOL + PnL %**, LONG/SHORT, leverage fijo, EXTRACT), RESULT (PnL %, payout, ledger ENTRY/PAYOUT/NET, proof on-chain), **Perfil**, **Ranks** (leaderboard global por net SOL), **How to play**, **dock** flotante estilo iOS, **Daily Vault** con tablero del día, tarjeta de resultado compartible (PNG: PnL % de toda la ronda + leverage + VAULT CLEARED/EXTRACTED/BANKED; sin montos en SOL, sin precios ni badge de depósito), SFX sintetizados + haptics con mute, PWA instalable (iOS/Android), UI móvil verificada 320→844 px.
-- **Cuentas:** custodiales con email+contraseña, faucet de 0.1 SOL por cuenta + refill cada 24 h si el wallet queda por debajo de la entrada mínima (0.01 SOL), sesión persistente, wallet chip; cuentas legacy descifrables (fallback sha256).
-- **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marca `ok:false` si la house baja de 0.4 SOL, debajo de la reserva de peor caso 0.351 SOL + buffer), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres con `vault_results`; sweep de runs abandonadas; hardening de extracción (`extract-guard`) y de faucet (límite por IP + tope horas).
-- **Cuentas y producto:** registro/login custodial, código de recuperación de un solo uso, cambio de correo desde PROFILE, PRACTICE gratis contra un bot off-chain desde cada puerta, analytics propio (`vault_events`, `POST /api/events`, `GET /api/analytics`, `npm run stats`).
-- **Pruebas:** 20 tests JS (`npm test`, paridad motor local ↔ Rust), `tsc --noEmit` y `pnpm build` en verde, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
-
-Pendiente / no hecho (detalle en §12):
-
-- Simulador de tuning (probabilidad de clear por bóveda medida, no estimada).
-- Bots de práctica (modo solo puro).
-- Recuperación de contraseña / cambio de correo.
-- Wallet connect (Phantom/Solflare) y cualquier camino no custodial.
-- Video demo de 40–60 s.
-- Monitoreo externo (uptime/errores/analytics).
+**One-sentence goal:** a solo 90-second run game where every trade costs clock and you must extract before the vault closes; five campaign vaults on a map, one per verb, the last one a boss, plus a custom vault.
 
 ---
 
-## 1. Alcance cerrado
+## 0. Current state (Dec 18, 2026)
 
-| # | Feature | Por qué queda | Estado |
+Verified on devnet and in production:
+
+- **Engine and contract:** clock, LONG/SHORT position with leverage, PnL, equity floor, `extract`/`lockdown`, ER delegation, `commit_run`, `settle` with payout == formula (±0 lamports) and `lockdown` paying 0. Rust tests green (9 unit + 29 LiteSVM).
+- **Instructions:** `init_vault`, `update_vault`, `sweep_house`, `start_run`, `start_run_custom` (The Forge), `delegate_run`, `open_position`, `close_position`, `extract`, `commit_run`, `lockdown`, `settle`.
+- **Vaults:** 5 campaign + **The Forge** (custom: you pick leverage, entry and clock; unlocked by clearing The Auditor) + **The Bell** (locked season-two teaser).
+- **Web:** landing (with **TRY FREE · NO ACCOUNT** and **PLAY WITH EMAIL**), MAP (5 nodes + Forge + locked Bell; entry in SOL per vault), DOOR (STAKE AT RISK, fixed leverage, brief), RUN (chart, clock, **STAKE in SOL + PnL %**, LONG/SHORT, fixed vault leverage, EXTRACT), RESULT (PnL %, payout, ENTRY/PAYOUT/NET ledger, on-chain proof), **Profile**, **Ranks** (global leaderboard by net SOL; daily board by PnL %), **How to play**, floating iOS-style **dock**, **Daily Vault**, share card (PNG: round PnL % + leverage + VAULT CLEARED/EXTRACTED/BANKED; no SOL amounts, no entry/exit prices), synthesized SFX + haptics with mute, installable PWA (iOS/Android), mobile UI verified 320→844 px.
+- **Accounts:** custodial email+password, **guest mode** (one tap, resumable from the same browser), faucet of 0.1 SOL per account + 24h refill when the wallet is below the cheapest entry (0.01 SOL), persistent session, wallet chip, one-time recovery code, email change from PROFILE.
+- **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marks `ok:false` if the house drops below 0.4 SOL, under the 0.351 SOL worst-case reserve + buffer), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres with `vault_results` and `vault_runs`; abandoned-run sweep; extract guard (`extract-guard`); faucet hardening (per-IP limit, hourly global budget, atomic claims).
+- **Economics:** the entry is the stake; payout = stake ± PnL, capped per vault; first clear of each vault pays a 2× entry bonus (requires at least one order). Entries 0.01–0.05 SOL; fixed leverage 25×–250×. House funded with **4.93 SOL** ahead of judging; `sweep_house` sends net losses to the faucet and keeps a 0.351 SOL program-wide reserve.
+- **Oracle:** Pyth Lazer price read inside the ER; owner, feed address, price > 0 and **freshness ≤ 3 s** checked on chain.
+- **Tests:** 20 JS tests (`npm test`, local engine ↔ Rust parity, extract guard, bot, vault table), `tsc --noEmit` and `pnpm build` green, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
+
+Not done (see §12): demo video, real-device (iOS/Android) pass, external error tracking, non-custodial wallet connect. Mainnet is **out of scope** — this is a devnet build.
+
+---
+
+## 1. Closed scope
+
+| # | Feature | Why it stays | Status |
 |---|---|---|---|
-| A | Motor de run (reloj, posición, PnL, extract, lockdown) | Es el juego | **hecho** |
-| B | 5 bóvedas data-driven (`VaultConfig`) + Forge custom | Contenido sin código nuevo | **hecho** |
-| C | Mapa de campaña (5 nodos + Forge + teaser) | Progresión y demo | **hecho** |
-| D | Modo solo vs. bots de práctica | El jugador puede probar sin segunda wallet | **hecho** (PRACTICE vs bot, off-chain) |
-| E | Payout de house + progreso on-chain | Propiedad real y perfil | **hecho** |
-| F | Perfil: bóvedas limpias, mejor loot, leaderboard, cambiar email, código de recuperación | Retención | **hecho** |
+| A | Run engine (clock, position, PnL, extract, lockdown) | It is the game | **done** |
+| B | 5 data-driven vaults (`VaultConfig`) + custom Forge | Content without new code | **done** |
+| C | Campaign map (5 nodes + Forge + teaser) | Progression and demo | **done** |
+| D | Solo mode vs. practice bot | Try without risking SOL | **done** (PRACTICE vs bot, off-chain) |
+| E | House payout + on-chain progress | Real ownership and profile | **done** |
+| F | Profile: cleared vaults, best run, leaderboard, email change, recovery code | Retention | **done** |
 
-**Fuera de alcance, sin discusión:** multiplayer, lobbies, PvP, torneos, marketplace, token propio, mainnet, app móvil nativa, SDK, VRF en la v1, cuenta de creador, analytics.
+**Out of scope, no discussion:** multiplayer, lobbies, PvP, tournaments, marketplace, own token, mainnet, native mobile app, SDK, VRF in v1, creator accounts.
 
-**Regla de oro:** cada bóveda nueva es una fila de `VaultConfig`, no una instrucción nueva. Si pide código, se corta.
+**Golden rule:** every new vault is a row of `VaultConfig`, not a new instruction. If it needs code, it is cut.
 
 ---
 
-## 2. Modelo de cuentas
+## 2. Account model
 
-| Cuenta | Seeds | Capa | Dueño | Notas |
+| Account | Seeds | Layer | Owner | Notes |
 |---|---|---|---|---|
-| `VaultConfig` | `["vault", id]` | base | programa | params de la bóveda |
-| `Run` | `["run", player, nonce_le]` | base → ER | Delegation Program (base) / programa (ER) | una corrida, efímera |
-| `PlayerProgress` | `["progress", player]` | base | programa | bitmask de bóvedas limpias + mejor equity |
-| `House` | `["house"]` | base | system | entradas y pagos |
+| `VaultConfig` | `["vault", id]` | base | program | vault params |
+| `Run` | `["run", player, nonce_le]` | base → ER | Delegation Program (base) / program (ER) | one run, ephemeral |
+| `PlayerProgress` | `["progress", player]` | base | program | bitmask of cleared vaults + best equity |
+| `House` | `["house"]` | base | system | entries and payouts |
 
-**Invariante de debug:** `Run` bien delegada se ve owned por el Delegation Program en base, owned por el programa en el `fqdn` del router, y clonada con `delegated=true`.
+**Debug invariant:** a properly delegated `Run` is owned by the Delegation Program on base, owned by the program at the router `fqdn`, and cloned with `delegated=true`.
 
-Off-chain (Postgres): `users` (wallet custodial cifrada, password hash), `sessions`, `vault_results` (equity, paid, entry_fee, cleared) para perfil, leaderboard y tablero diario. El **Daily Vault** es solo presentación/ranking: rota un vault de campaña por día UTC; no cambia reglas on-chain.
+Off-chain (Postgres): `users` (encrypted custodial wallet, password hash), `sessions`, `vault_runs` (started/settled runs, `spent` flag), `vault_results` (equity, paid, entry_fee, cleared, bonus, settle sig, nonce) for profile, leaderboard and daily board. The **Daily Vault** is presentation/ranking only: it rotates one campaign vault per UTC day; it does not change on-chain rules.
 
 ---
 
-## 3. Instrucciones
+## 3. Instructions
 
-| Ix | Capa | Firma | Qué hace |
+| Ix | Layer | Signer | What it does |
 |---|---|---|---|
-| `init_vault(id, params)` | base | authority | crea una bóveda |
-| `update_vault(params)` | base | authority | ajusta params de una bóveda |
-| `start_run(vault_id, nonce)` | base | player | paga entrada, fondea sesión, crea `Run` |
-| `start_run_custom(lev, dur, entry, nonce)` | base | player | igual, para The Forge (rangos acotados) |
-| `delegate_run(nonce)` | base | player | delega `Run` al ER |
-| `open_position(nonce, side, leverage)` | ER | session | abre long/short y quema reloj |
-| `close_position(nonce)` | ER | session | realiza PnL y quema reloj (más si `HOLD_DRAIN`) |
-| `extract(nonce)` | ER | player + session | cierra posición, marca `Extracted` |
-| `commit_run(nonce)` | ER | player | commit + undelegate (el ER rechaza estado+CPI en la misma ix) |
-| `lockdown(nonce)` | ER | session | reloj en 0 o equity 0: `Locked`, commit+undelegate |
-| `settle(nonce)` | base | player (permissionless) | paga desde house, escribe progreso, cierra `Run` |
+| `init_vault(id, params)` | base | authority (`ADMIN`) | creates a vault (known Pyth feeds only) |
+| `update_vault(params)` | base | authority | retunes a vault |
+| `sweep_house(amount)` | base | authority (`ADMIN`) | moves house net losses to the pinned `FAUCET`; must keep the 0.351 SOL worst-case reserve |
+| `start_run(vault_id, nonce)` | base | player | pays entry, funds session, creates `Run` |
+| `start_run_custom(lev, dur, entry, nonce)` | base | player | same, for The Forge (bounded ranges, requires clearing The Auditor) |
+| `delegate_run(nonce)` | base | player | delegates `Run` to the ER (same tx as `start_run`) |
+| `open_position(nonce, side, leverage)` | ER | session | opens long/short and burns clock |
+| `close_position(nonce)` | ER | session | realizes PnL and burns clock (+ `HOLD_DRAIN` if set) |
+| `extract(nonce)` | ER | player + session | closes any open position (charging cost + drain), marks `Extracted` |
+| `commit_run(nonce)` | ER | player | commit + undelegate (the ER rejects state + CPI in the same ix) |
+| `lockdown(nonce)` | ER | session | clock at 0 or equity 0: `Locked`, commit + undelegate |
+| `settle(nonce)` | base | player (permissionless) | pays from the house, writes progress, closes `Run` |
 
-**Enrutamiento:** `delegate` → base; operaciones sobre `Run` → ER; `commit`/`undelegate` → ER; `settle` → base. El endpoint del ER **no se adivina**: es el `fqdn` de `getDelegationStatus`.
+**Routing:** `delegate` → base; instructions on `Run` → ER; `commit`/`undelegate` → ER; `settle` → base. The ER endpoint is never guessed: it is the `fqdn` from `getDelegationStatus`.
 
-**Primer clear:** `CLEAR_BONUS_MULT = 2` — el primer clear de cada bóveda paga entrada × 2 (además del payout), en lamports.
+**First clear:** `CLEAR_BONUS_MULT = 2` — the first clear of each vault pays entry × 2 (on top of the payout), in lamports. A clear requires `run.trades > 0`.
 
----
-
-## 4. Economía del reloj
-
-- `deadline = now + duration` al crear la run.
-- Cada `open_position` y cada `close_position` restan `trade_cost_secs`.
-- Si `HOLD_DRAIN`, al cerrar se restan además `segundos_en_posición × hold_drain_secs`.
-- Con `now >= deadline`: no se puede abrir, cerrar ni extraer. Solo `lockdown` (loot = 0).
-- La UI muestra el reloj como una barra; cada orden le arranca un segmento visible.
-- La codicia es el reloj: no hay timer pasivo que puedas ignorar, cada decisión lo acerca.
-
-**Payout:** el modelo es *la entrada es el stake*: `equity` se mide en créditos con `bankroll = 1,000` = la entrada, así que el stake en SOL es `entry_fee × equity / bankroll` (equity 1,000 = entrada exacta). Payout = `entry_fee × equity / bankroll`, con tope `payout_cap_bps`; si `Locked`, 0. `cleared` si `run.trades > 0` y `equity × 10000 >= bankroll × clear_bps`.
-
-**Faucet = banco, house = caja:** las entradas entran al `house`, los premios salen de ahí, y la autoridad barre las pérdidas netas al wallet del faucet con `sweep_house(amount)` (`scripts/sweep_house.mts --keep 0.5`). El programa fija el destino (`FAUCET` en `constants.rs`) y exige dejar la reserva de peor caso program-wide (0.05 SOL × 5× + 2× bonus + rent = 0.351 SOL) + el buffer.
+**Price freshness:** `MAX_PRICE_AGE_SECS = 3`.
 
 ---
 
-## 5. Las bóvedas
+## 4. Clock economy
 
-| id | Nombre | Activo | Duración | Costo/orden | Lev. máx | Modificador | Entrada | Tope | Clear |
-|---|---|---|---|---|---|---|---|---|---|
-| 0 | **The Till** | SOL | 90 s | 5 s | 25× | — | 0.01 SOL | 1.10× | 1.00× |
-| 1 | **The Fuse** | SOL | 70 s | 10 s | 100× | — | 0.02 SOL | 1.50× | 1.05× |
-| 2 | **The Fog** | BTC | 100 s | 6 s | 150× | `HIDDEN_LOOT` | 0.03 SOL | 2.00× | 1.05× |
-| 3 | **The Leak** | ETH | 90 s | 5 s | 200× | `HOLD_DRAIN` | 0.04 SOL | 2.00× | 1.05× |
-| 4 | **The Auditor** | SOL | 80 s | 8 s | 250× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.05 SOL | 3.00× | 1.10× |
-| 5 | **The Forge** | SOL | 30–180 s (eliges) | 5 s | 50/100/200× (elige, fijo por ronda) | `CUSTOM` (entrada 0.01/0.02/0.05) | eliges | 2.00× | 1.00× |
-| 6 | **The Bell** | — | — | — | — | teaser | — | — | — |
+- `deadline = now + duration` when the run is created.
+- Every `open_position` and every `close_position` subtracts `trade_cost_secs`.
+- With `HOLD_DRAIN`, closing also subtracts `seconds_held × hold_drain_secs`; `extract` with an open position charges the same cost + drain, and locks the run if that exhausts the clock.
+- Once `now >= deadline`: cannot open, close or extract. Only `lockdown` (payout 0).
+- The clock and the stake are the only protagonists: there is no passive timer you can ignore.
+- **Extract without trading** returns the entry exactly (0% PnL) but does not clear the vault and does not pay leverage.
 
-Cada una enseña un verbo: operar gasta reloj → pocas decisiones → estimar sin ver → salir → todo junto → tú decides.
-Segunda temporada (solo arte, bloqueado): **The Bell**.
+**Payout:** the model is *the entry is the stake*. `equity` is tracked in credits with `bankroll = 1,000 = the entry`, so the stake in SOL is `entry_fee × equity / 1,000` (equity 1,000 = exact entry). Payout = `entry_fee × equity / bankroll`, capped by `payout_cap_bps`; if `Locked`, 0. `cleared` if `run.trades > 0` and `equity × 10000 >= bankroll × clear_bps`. The share card shows the uncapped round PnL % (`equity / 1,000 − 1`); the cap only trims the payout.
+
+**Faucet = bank, house = till.** Entries go to the `house`, winners are paid from it, and the authority sweeps net losses to the faucet wallet with `sweep_house(amount)` (`scripts/sweep_house.mts`). The program pins the destination (`FAUCET` in `constants.rs`) and requires keeping the program-wide worst-case reserve above rent (0.05 SOL × 5× + 2× bonus + rent = 0.351 SOL).
 
 ---
 
-## 6. UI (contrato, no sugerencia)
+## 5. The vaults
 
-Cuatro pantallas de juego, una acción primaria cada una:
+| id | Name | Asset | Duration | Order cost | Leverage | Modifier | Entry | Max payout | Clear at | Trader-facing |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | **The Till** | SOL | 90 s | 5 s | 25× | — | 0.01 SOL | 1.10× | 1.00× | break-even · max +10% |
+| 1 | **The Fuse** | SOL | 70 s | 10 s | 100× | — | 0.02 SOL | 1.50× | 1.05× | +5% · max +50% |
+| 2 | **The Fog** | BTC | 100 s | 6 s | 150× | `HIDDEN_LOOT` | 0.03 SOL | 2.00× | 1.05× | +5% · max +100% |
+| 3 | **The Leak** | ETH | 90 s | 5 s | 200× | `HOLD_DRAIN` | 0.04 SOL | 2.00× | 1.05× | +5% · max +100% |
+| 4 | **The Auditor** | SOL | 80 s | 8 s | 250× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.05 SOL | 3.00× | 1.10× | +10% · max +200% |
+| 5 | **The Forge** | SOL | 30–180 s (pick) | 5 s | 50/100/200× (pick, locked per run) | `CUSTOM` (entry 0.01/0.02/0.05) | pick | 2.00× | 1.00× | break-even · max +100% |
+| 6 | **The Bell** | — | — | — | — | locked teaser | — | — | — | season two |
 
-1. **MAP** — camino con 5 nodos + Forge + candado, avatar, calaveras de dificultad, **monto de entrada en SOL**; Daily Vault y acceso a Ranks. Tocar un nodo. Cero párrafos.
-2. **DOOR** — nombre, **una** regla en 3–5 palabras, entrada, un botón `ENTER`.
-3. **RUN** — gráfica de precio, barra de reloj, `STAKE` en SOL con PnL %, `LONG` / `SHORT`, leverage fijo de la bóveda, `EXTRACT` con payout. Nada más. El leverage no se elige en la ronda (solo en The Forge, en la puerta).
-4. **RESULT** — PnL % grande (sin tope, con leverage dentro), payout, ledger ENTRY/PAYOUT/NET, leverage usado, proof on-chain, `RETRY` / `MAP` / compartir tarjeta.
-
-Además: landing, auth, Perfil, Ranks, How to play, dock flotante.
-
-Reglas duras de copy: ningún label de más de 4 palabras; ninguna explicación de más de una línea; la regla de la bóveda se muestra como chip, no como texto.
-
-Dirección de arte: abismo/vault, negro azulado, un acento ácido, rojo solo para alarma. Números en mono, grandes. El reloj y el loot son los protagonistas.
-
-Detalle completo en `docs/UI.md`.
+Each vault teaches one verb: trading burns clock → few decisions → estimate without seeing → get out → everything at once → you set the terms.
 
 ---
 
-## 7. Hitos
+## 6. UI contract (not a suggestion)
 
-| Fecha | Hito |
+Four game screens, one primary action each:
+
+1. **MAP** — path with 5 campaign nodes + Forge + locked Bell, difficulty skulls, **entry amount in SOL**; Daily Vault and Ranks. Tap a node. No paragraphs.
+2. **DOOR** — name, **one** rule in 3–5 words, dynamic rules brief, `STAKE AT RISK` + `LEVERAGE`, a single `ENTER`.
+3. **RUN** — price chart, clock bar, `STAKE` in SOL with PnL %, `LONG` / `SHORT`, the vault's fixed leverage, `EXTRACT` with payout preview. Nothing else. Leverage is only chosen on The Forge door, locked for the run.
+4. **RESULT** — large PnL % (uncapped, leverage included), payout, ENTRY/PAYOUT/BONUS/NET ledger, leverage used, on-chain proof, `RETRY` / `MAP` / share card.
+
+Also: landing (TRY FREE · NO ACCOUNT, PLAY WITH EMAIL, six-vault list showing stake · leverage · max %), auth (sign up / sign in / recover / guest), Profile (NET, BANKED/SPENT/ROUNDS/CLEARED/BEST/WALLET, faucet, recovery code, email change, sign out), Ranks, How to play, floating dock.
+
+Hard copy rules: no label longer than 4 words; no explanation longer than one line; the vault rule is a chip, not a paragraph.
+
+Art direction: abyss/vault, blue-black, one acid accent, red only for alarm. Numbers in mono, large. Clock and stake are the protagonists.
+
+Full detail in `docs/UI.md`.
+
+---
+
+## 7. Milestones
+
+| Date | Milestone |
 |---|---|
-| 9–14 dic | Prototipo local del motor (estado, reloj, PnL, delegación ER) |
-| 15 dic | Repo, deploy en devnet, `init_vault` ×7, house, E2E ±0, `commit_run` |
-| 15–17 dic | Web completa (mapa, 5 bóvedas, Forge, perfil, ranks, daily, PWA, SFX, tarjeta), cuentas custodiales + faucet, deploy Dokploy, hardening de extracción/faucet, revisión de seguridad |
+| Dec 9–14 | Local prototype of the engine (state, clock, PnL, ER delegation) |
+| Dec 15 | Repo, devnet deploy, `init_vault`, house, E2E ±0, `commit_run` |
+| Dec 15–17 | Full web (map, vaults, Forge, profile, ranks, daily, PWA, SFX, share card), custodial accounts + faucet, Dokploy deploy, extract/faucet hardening, security review |
+| Dec 17–18 | Stake model (entries 0.01–0.05 SOL, PnL % everywhere), `sweep_house`, faucet refill, guest mode, back/front reviews hardened, price age 3 s, house funded 4.93 SOL |
 
-**Próximo hito:** devnet cerrada y demo (ver §9 y §12).
-
----
-
-## 8. Lista de corte (en orden)
-
-1. Mundo 2 teasers (quedan como arte estático).
-2. Leaderboard global → solo récord local.
-3. Bots con personalidad → un bot simple.
-4. Sonido → mute.
-5. Boss con margin call → boss solo con Fog + Leak.
-6. The Forge → 5 bóvedas.
-
-**Nunca se corta:** reloj, extract, lockdown, payout, mapa, las 3 primeras bóvedas.
+**Next milestone:** handoff (demo + submission checklist, see §9 and §12).
 
 ---
 
-## 9. Criterios de aceptación (binarios)
+## 8. Cut list (in order)
 
-- [x] `cargo test` en verde.
-- [x] `anchor build` produce `.so` + IDL sin errores.
-- [x] Programa desplegado en devnet; `getAccountInfo` devuelve `executable=true`.
-- [x] Localnet/devnet: `start_run → delegate → open → close → extract → commit_run → settle` produce un payout igual a la fórmula (±1 lamport). (`web/scripts/e2e-devnet.mts`, ±0)
-- [x] `lockdown` con reloj en 0 paga 0 y cierra la run. (`e2e-devnet.mts --lockdown` + `rescue-run.mts`)
-- [x] Una run completa en browser en < 90 s, con una sola wallet y sin popup por trade (validado en producción: alta, faucet, run, extract, settle, perfil/ranks).
-- [x] La pantalla RUN no tiene más de 8 palabras de copy fuera de números.
-- [x] El mapa muestra 5 nodos jugables + Forge + 1 bloqueado.
-- [x] `pnpm build`, `tsc --noEmit` y `npm test` en verde (18 tests).
-- [x] Probabilidad de clear por bóveda medida con simulador y retune aplicado (ver `docs/TUNING.md`: boss 12–14 %, Fuse/Fog/Leak 23–33 %, Till 50–72 % a chip máximo).
-- [ ] Video de 40–60 s con una run ganada y una perdida.
+1. Season-two teasers (stay as static art).
+2. Global leaderboard → local best only.
+3. Personality bots → one simple bot.
+4. Sound → mute.
+5. Boss with margin call → boss only with Fog + Leak.
+6. The Forge → 5 vaults.
+
+**Never cut:** clock, extract, lockdown, payout, map, the first three vaults.
 
 ---
 
-## 10. Riesgos
+## 9. Acceptance criteria (binary)
 
-| Riesgo | Señal | Mitigación |
+- [x] Rust tests green (9 unit + 29 LiteSVM).
+- [x] SBPF v3 build produces `.so` + IDL without errors.
+- [x] Program deployed on devnet; `getAccountInfo` returns `executable=true`.
+- [x] Devnet: `start_run → delegate → open → close → extract → commit_run → settle` pays the formula (±1 lamport). (`web/scripts/e2e-devnet.mts`, ±0)
+- [x] `lockdown` with clock at 0 pays 0 and closes the run. (`e2e-devnet.mts --lockdown` + `rescue-run.mts`)
+- [x] A complete run in a browser in < 90 s, one wallet, no popup per trade (validated in production: signup / guest, faucet, run, extract, settle, profile/ranks).
+- [x] RUN has no more than 8 words of copy outside numbers.
+- [x] The map shows 5 campaign nodes + Forge + 1 locked.
+- [x] `pnpm build`, `tsc --noEmit` and `npm test` green (20 tests).
+- [x] Clear probability per vault measured with the simulator and retune applied (see `docs/TUNING.md`).
+- [ ] 40–60 s demo video with one winning and one losing run.
+- [ ] Real-device pass (iOS Safari PWA + Android Chrome), share card, safe areas.
+
+---
+
+## 10. Risks
+
+| Risk | Signal | Mitigation |
 |---|---|---|
-| El feed no publica en el ER | `StalePrice` / precio 0 | probar `read_price` contra `devnet-tee` antes de la UI |
-| El commit no vuelve a base | `settle` falla por owner | esperar `getDelegationStatus` con timeout y reintento |
-| La economía del reloj no se siente | runs de 10 s o infinitas / clears triviales | **simulador de 10k runs por bóveda** (pendiente, §12 P0) |
-| El boss es imposible | < 5% de clears | bajar `trade_cost` o subir `duration` solo en el boss |
-| House sin lamports | `HouseUnderfunded` | mantener ≥ 2 SOL en devnet; `/api/health` marca `ok:false` < 1 SOL y la UI avisa |
-| Cuenta perdida por contraseña | usuario sin recuperación | pendiente §12 P1 (hoy: soporte manual vía DB) |
+| Feed does not publish in the ER | `StalePrice` / price 0 | check `read_price` against the ER before the UI; 3 s freshness window |
+| Commit does not return to base | `settle` fails on owner | wait for `getDelegationStatus` with timeout and retry |
+| Clock economy feels wrong | 10 s runs or trivial clears | 10k-run simulator per vault (`docs/TUNING.md`) |
+| Boss is impossible | < 5% clears | adjust `trade_cost` / `duration` on the boss only |
+| House out of lamports | `HouseUnderfunded` | keep 4–5 SOL on devnet; `/api/health` marks `ok:false` under 0.4 SOL; `sweep_house` floor 0.351 SOL |
+| Concurrent winning runs | second `settle` fails | house sized for ~19 worst-case Auditor runs; `outstanding` counter is a background improvement |
+| Lost account | user without password | one-time recovery code (rotated from PROFILE with password) |
+| Stale price at high leverage | moves on old price | `MAX_PRICE_AGE_SECS = 3` |
 
 ---
 
-## 11. Procedencia
+## 11. Provenance
 
-El motor (reloj, PnL, extract/lockdown, delegación ER) se prototipó localmente
-antes de abrir el repo para validar el stack; el código se portó desde ese
-prototipo. Desde el primer commit: deploy en devnet, `commit_run`, E2E
-verificado, mapa, cinco bóvedas, UI móvil, PWA, cuentas custodiales con faucet
-y el pipeline de deploy en Dokploy.
+The engine (clock, PnL, extract/lockdown, ER delegation) was prototyped locally before opening the repo to validate the stack; the code was ported from that prototype. Since the first commit: devnet deploy, `commit_run`, verified E2E, map, vaults, mobile UI, PWA, custodial accounts with faucet, and the Dokploy deploy pipeline.
 
 ---
 
-## 12. Pendientes (backlog priorizado)
+## 12. Backlog
 
-### P0 — para cerrar devnet / demo
-1. ~~**Simulador de tuning**~~ — hecho (`lib/sim.ts`, `scripts/tune.mts`, `docs/TUNING.md`); retune aplicado: leverage fijo 25× Till / 100× Fuse / 150× Fog / 200× Leak / 250× Auditor, Forge elige 50/100/200×, `MAX_LEVERAGE` 250.
-2. ~~**Verificación de la house**~~ — hecha: 4.09 SOL en devnet y el peor caso reservado por `start_run` (cap 3× + bonus 2× de 0.02 SOL = 0.10 SOL) sobra; `e2e-devnet.mts` pagó sin `HouseUnderfunded`.
-3. **Prueba en device real (iOS + Android):** PWA instalada, share card nativa, safe areas, teclado en auth.
-4. **Video demo 40–60 s** (una run ganada y una perdida).
+### P0 — before handoff
+1. ~~**Tuning simulator**~~ — done (`lib/sim.ts`, `scripts/tune.mts`, `docs/TUNING.md`).
+2. ~~**House verification**~~ — done; house funded to 4.93 SOL; e2e pays without `HouseUnderfunded`.
+3. **Real-device test (iOS + Android):** installed PWA, native share card, safe areas, auth keyboard.
+4. **Demo video 40–60 s** (one winning and one losing run).
 
-### P1 — producto (post-demo, devnet)
-5. ~~**Recuperación de contraseña**~~ — hecho: código de recuperación de un solo uso (12 chars, hash sha256, rotado al usarse, revoca sesiones); pantalla en signup, `POST /api/auth/recover` con "FORGOT PASSWORD?" y rotación desde PROFILE.
-6. ~~**Cambio de correo**~~ — hecho: `POST /api/auth/email` (sesión + contraseña actual), formulario en PROFILE.
-7. ~~**Bots de práctica**~~ — hecho: PRACTICE gratis y off-chain desde la puerta de cada bóveda; corre el motor real contra un bot (`lib/bot.ts`, leverage máximo, 2–4 trades) y compara loot (YOU vs BOT). Ítem D del alcance.
-8. ~~**Analytics mínimo**~~ — hecho: tabla `vault_events` (allow-list de 11 eventos), `POST /api/events`, `GET /api/analytics` (token derivado de `VAULT_MASTER_KEY`) y `npm run stats` con embudo signup → primer run → extract → clear, eventos 24 h y 14 días.
-9. **Wallet connect no custodial** (Phantom/Solflare) para quien ya tiene wallet; mantiene custodial como opción rápida.
-10. **Error tracking externo** (hoy solo `/api/health` y contadores propios).
+### P1 — product (post-demo, devnet)
+5. ~~**Password recovery**~~ — done: one-time recovery code (12 chars, sha256, rotated on use, revokes sessions); shown at signup; `POST /api/auth/recover`; rotation from PROFILE requires the current password.
+6. ~~**Email change**~~ — done: `POST /api/auth/email` (session + current password), form in PROFILE.
+7. ~~**Practice bots**~~ — done: free off-chain PRACTICE from each vault door; runs the real engine against a bot (`lib/bot.ts`); Forge practice mirrors the chosen leverage/duration.
+8. ~~**Minimal analytics**~~ — done: `vault_events` table (allow-list), `POST /api/events`, `GET /api/analytics` (token derived from `VAULT_MASTER_KEY`, header only), `npm run stats` funnel.
+9. **Non-custodial wallet connect** (Phantom/Solflare) for users who already have a wallet; keep custodial as the fast path.
+10. **External error tracking** (today only `/api/health` and own counters).
 
-### P2 — antes de mainnet (fuera de alcance hoy)
-11. Auditoría del programa, autoridad de upgrade en multisig, revisión legal de dinero real, liquidez/economía de la house con SOL real, verificación de correo/captcha en faucet (si existiera), backups gestionados de Postgres y monitoreo/uptime externo.
+### P2 — out of scope today
+11. Program audit, multisig upgrade authority, legal review for real money, house liquidity with real SOL, email verification/captcha on faucet, managed Postgres backups, external uptime monitoring.
 
-## Hardening post-revisión (18 dic 2026)
+---
 
-Revisión backend/on-chain sobre `0ceb784`; corregido y desplegado en `d9ca0d6` + `fc76a56`:
+## 13. Review & hardening log (all in English, chronological)
 
-- **N1** `rescueRun` ya no da por cerrada una run con estado incierto: si el router no responde, sigue delegada, falta `fqdn`, el ER no responde o la cuenta sigue en el Delegation Program, devuelve `active` y se reintenta en el siguiente sweep. Solo devuelve `gone` cuando el router confirma que no está delegada y la cuenta ya no existe.
-- **N2** `startRun` acepta `onPrepared` / `onSent`: la run se registra en `vault_runs` **antes** de enviar la tx y la entrada se anota como gastada en cuanto la tx confirma, aunque la delegación dé `delegation_timeout`. El sweep la encuentra.
-- **N3** `/api/run/settle` devuelve el resultado guardado (`vault_results.nonce`) si la run ya la liquidó el sweep, con `status`, `equity`, `paid`, `entryFee`, `cleared`, `best` y `runs`.
-- **← en RUN**: ya no borra el nonce local; la run queda registrada y el sweep (o un reload) puede liquidarla. Al salir, el diálogo sigue avisando que el stake queda con el house.
-- **N4** `sweep_house` sin cuenta `vault`: la autoridad se valida contra `ADMIN`, el destino está fijo en `FAUCET` (`constants.rs`) y la reserva mínima es la de peor caso program-wide (`CUSTOM_MAX_ENTRY` × `MAX_PAYOUT_CAP_BPS` + bonus + rent = 0.351 SOL). Script `scripts/sweep_house.mts` actualizado.
-- **N6** El presupuesto horario del faucet solo cuenta envíos reales (`faucetBudgetAvailable/Take/Refund`): se reserva tras `claimFaucet` y se devuelve si la transferencia falla.
-- **Extra** `settleRun` decodifica el evento `Settled` (el coder de Anchor devuelve `settled` en minúsculas; antes siempre caía al fallback por delta de saldo) y el fallback calcula `cleared` de esta run desde la cuenta `Run` en vez del bit histórico de `PlayerProgress`. `addRunStats` ya no cuenta `runs` dos veces por run (una al iniciar y otra al liquidar).
+### Backend / on-chain review (Dec 18, over `0ceb784`)
+- **N1** `rescueRun` never marks a run closed on an unknown state: router failure, still delegated, missing `fqdn`, ER unreachable, or account still owned by the Delegation Program all return `active` and retry on the next sweep. `gone` only when the router confirms not-delegated and the account no longer exists.
+- **N2** `startRun` accepts `onPrepared` / `onSent`: the run is recorded in `vault_runs` **before** the tx is sent and the entry is booked as spent as soon as the tx confirms, even if delegation times out.
+- **N3** `/api/run/settle` returns the stored result (`vault_results.nonce`) when the sweep already settled the run, including `status`, `equity`, `paid`, `entryFee`, `cleared`, `bonus`, `sig`, `best`, `runs`.
+- **Back arrow in RUN** no longer deletes the local nonce; the run stays registered and the sweep (or a reload) can settle it.
+- **N4** `sweep_house` takes no `vault` account: authority is checked against `ADMIN`, destination is pinned to `FAUCET`, and the minimum reserve is the program-wide worst case (0.351 SOL).
+- **N6** The hourly faucet budget only counts real sends (`faucetBudgetAvailable/Take/Refund`).
+- **Extra** `settleRun` decodes the `Settled` event case-insensitively (Anchor's coder returns `settled` lowercase) and the fallback computes this run's `cleared` from the `Run` account rather than the historical `PlayerProgress` bit; `addRunStats` no longer counts `runs` twice per run.
 
-Queda abierto / aceptado a propósito:
+### Frontend review (second pass, Dec 18)
+- **N1** Guest: `vault_guest_v1` (localStorage) is read when AUTH opens; with no session, **CONTINUE AS GUEST** signs back in (and forgets the key if the credentials fail).
+- **N2** Saved run in `sessionStorage` is validated against `me.address` (`saved.player`); SIGN OUT removes `vault_run_v1`.
+- **N5 / N6** **RESUME RUN · «vault»** banner on the map while a saved live run exists.
+- **N3** `vault_results` also stores `bonus` and the settle `sig`; sweep-settled results return them.
+- **N4** Expire retry backs off (700 ms → 2 s → 5 s).
+- **N7** Forge practice uses the leverage and duration picked at the door.
+- **Security** `POST /api/auth/recovery` requires the current password; `/api/analytics` accepts the token only via `x-analytics-token`.
 
-- **N5** La recarga del faucet cada 24 h se puede usar moviendo el SOL a otra wallet (limitación del modelo; el presupuesto global y el cooldown lo acotan).
-- **N7** `/api/events` sigue aceptando eventos sin sesión (rate limit 120/min por IP); `/api/analytics` acepta token por query.
-- **N8** El código de recuperación se guarda con SHA-256 sin salt (~59 bits).
-- **N10** La reserva de la house cubre una run en el peor caso, no varias simultáneas (el sweep deja 0.4 SOL, ~1 run de Auditor + margen).
-- Progresión de campaña: Till–Auditor son bóvedas paralelas por diseño; solo The Forge exige limpiar The Auditor.
-- Deseables: VRF / Private Ephemeral Rollups, WebSocket para el precio, overrides de `toml`, video demo 40–60 s.
+### Full review 3 (Dec 18, over `34dec2d`)
+- **N1 (High, ops)** House funded with **+4.5 SOL** from the authority → **4.93 SOL** before judging (~19 worst-case Auditor runs). Do not sweep until after judging; `sweep_house` keeps its 0.351 SOL floor. `e2e-devnet.mts` re-passed after the upgrade.
+- **N2 (Medium)** `MAX_PRICE_AGE_SECS` 10 → **3 s**. Program upgraded (`99rX…U1k1`); Rust 9 + 29 and JS 20 tests green.
+- **N4 (Low)** If the start confirmation drops, the sweep books the entry as spent exactly once via `vault_runs.spent` + `claimRunSpent()`.
+- **N5 (Low)** Landing mentions guest mode (**TRY FREE · NO ACCOUNT**); README explains guest mode and 3 s freshness.
 
-### Revisión frontend (segunda pasada, 18 dic 2026)
+Accepted / out of code: daily leaderboard ranks by best equity (volume); Turnstile on signup; demo video; VRF / Private ER / crank / Magic Action; on-chain `outstanding` counter for concurrent house exposure.
 
-- **N1** Invitado: `vault_guest_v1` (localStorage) ahora se lee al abrir AUTH; con sesión cerrada aparece **CONTINUE AS GUEST** y vuelve a entrar con esas credenciales (si fallan, se olvida la clave).
-- **N2** El run guardado en `sessionStorage` se valida contra `me.address` (`saved.player`): si no es del usuario actual se descarta. SIGN OUT borra `vault_run_v1`.
-- **N5 / N6** Banner **RESUME RUN · «bóveda»** en el mapa cuando hay una run guardada abierta del usuario; al pulsarlo refresca el estado y reanuda o liquida (misma lógica que la reanudación al recargar).
-- **N3** `vault_results` guarda también `bonus` y `sig` (firma del settle); cuando el sweep ya liquidó, `/api/run/settle` devuelve el bonus y la prueba on-chain.
-- **N4** El reintento de cierre por tiempo tiene backoff (700 ms → 2 s → 5 s) en vez de cada 700 ms para siempre.
-- **N7** La práctica en The Forge usa el leverage y la duración elegidos en la puerta (bot y run con los mismos términos).
-- **Seguridad** `POST /api/auth/recovery` exige la contraseña actual (la UI la pide en un formulario); `/api/analytics` acepta el token solo por header `x-analytics-token`.
-
-### Revisión completa 3 (18 dic 2026, sobre `34dec2d`)
-
-- **N1 (Alto, operación)** La house se fondeó con **+4.5 SOL** desde la autoridad → **4.93 SOL** antes del juicio (cubre ~19 runs de peor caso de The Auditor a 0.25 SOL). No barrer hasta después de la evaluación; `sweep_house` sigue disponible con su piso de 0.351 SOL. El test `e2e-devnet.mts` (Till, extract + clear) volvió a pasar tras el upgrade.
-- **N2 (Medio)** `MAX_PRICE_AGE_SECS` 10 → **3 s** (el oráculo actualiza cada 50–200 ms; a 250×, 10 s valen ±7 % del stake). Programa upgraded (`99rX…U1k1`), tests Rust 9 + 29 y JS 20 en verde.
-- **N4 (Bajo)** Si la confirmación del start se cae, el sweep ahora anota la entrada como gastada: `vault_runs.spent` + `claimRunSpent()` asegura que se cobre exactamente una vez (start `onSent` o barrido).
-- **N5 (Bajo)** El landing menciona el modo invitado ("PLAY AS GUEST OR WITH EMAIL") y el README explica PLAY AS GUEST y la frescura de 3 s.
-- Aceptado / fuera de código: N3 (leaderboard diario por mejor equity: se queda como está), M5 (Turnstile, no hay tiempo), video, VRF/PER, y el piso de la house por run simultánea (se resuelve con el fondeo; el contador `outstanding` queda como mejora de fondo).
+### Real-user feedback round (Dec 18)
+- **Try without an account:** landing primary CTA **TRY FREE · NO ACCOUNT** → `/play?guest=1` creates/reuses a guest wallet and lands on the map. **PLAY WITH EMAIL** stays as the secondary CTA.
+- **Clearer numbers:** landing hero and steps state what you risk (the entry, from 0.01 SOL) and that leverage (25×–250×) multiplies the move; vault rows show `stake · duration` and `leverage · max +%` instead of mimicking an "up to 200×" return; DOOR shows **STAKE AT RISK**; OG image says SIX VAULTS.
+- **Design points already fixed after their test:** price freshness is 3 s (was 10 s); first-clear bonus requires `trades > 0`; the house has zero rake by design (EV 1.000×, and pays bonuses) — left as is for devnet.
+- **Mainnet:** explicitly out of scope.

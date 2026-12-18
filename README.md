@@ -10,11 +10,11 @@ payout 0.
 
 ## Try it in 60 seconds
 
-1. Open https://the-vault.zerotwolabs.xyz/play and either tap **PLAY AS GUEST**
-   (one tap, no email; the guest account is kept in this browser so you can
-   sign back in) or sign up with email + password (any email works — it creates
-   a custodial devnet wallet and funds it with 0.1 SOL from the faucet
-   automatically).
+1. Open https://the-vault.zerotwolabs.xyz and tap **TRY FREE · NO ACCOUNT**
+   (one tap, no email; it creates a guest wallet, funds it with 0.1 SOL and
+   drops you on the map — the guest credentials stay in this browser so you can
+   sign back in), or use **PLAY WITH EMAIL** to sign up with email + password
+   (any email works — same custodial devnet wallet and faucet).
 2. Pick **The Till** (90 s, fixed 25× leverage, 0.01 SOL entry) and hit ENTER.
 3. Tap **LONG**. Watch the clock drop by 5 s and the price tick live from
    the rollup.
@@ -70,14 +70,18 @@ pay from House to run.player, write PlayerProgress, close Run
 verified on devnet and the payout matches the formula to the lamport; `lockdown`
 pays 0. The web client creates a custodial devnet wallet from email + password
 (and shows a one-time recovery code; `POST /api/auth/recover` resets the password
-with it, `POST /api/auth/recovery` rotates it from the profile, `POST /api/auth/email`
-changes the email after re-checking the password). Each vault door also offers
-**PRACTICE**: a free off-chain run on the real engine against a bot (`lib/bot.ts`)
-with no entry and no payout. `npm run stats` prints the analytics summary
-(`vault_events` + `POST /api/events` + `GET /api/analytics`, token derived from
-`VAULT_MASTER_KEY`).
-funds it from a faucet, and plays through the API + a browser-held session key.
-Deploy target: Dokploy (homelab) via `docker-compose.yml` — see `docs/DEPLOY.md`.
+with it, `POST /api/auth/recovery` rotates it from the profile — it asks for the
+current password, `POST /api/auth/email` changes the email after re-checking the
+password), funds it from a faucet (0.1 SOL, plus a 24h refill when the wallet
+drops below the cheapest entry), and plays through the API + a browser-held
+session key. Visitors can also play without an account: **TRY FREE · NO ACCOUNT**
+on the landing creates a guest wallet in one tap (`/play?guest=1`), and the guest
+credentials stay in that browser so the account can be resumed later. Each vault
+door also offers **PRACTICE**: a free off-chain run on the real engine against a
+bot (`lib/bot.ts`) with no entry and no payout. `npm run stats` prints the
+analytics summary (`vault_events` + `POST /api/events` + `GET /api/analytics`,
+token derived from `VAULT_MASTER_KEY`). Deploy target: Dokploy (homelab) via
+`docker-compose.yml` — see `docs/DEPLOY.md`.
 
 ## Layout
 

@@ -44,7 +44,7 @@ export default function OpengraphImage() {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          {["01", "02", "03", "04", "05"].map((n, i) => (
+          {["01", "02", "03", "04", "05", "06"].map((n, i) => (
             <div
               key={n}
               style={{
