@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPnl } from "@/lib/game";
 import { useEffect, useState } from "react";
 import { formatSolExact } from "@/lib/game";
 import { dailyInfo, formatCountdown } from "@/lib/daily";
@@ -170,7 +171,7 @@ export default function LeaderboardScreen({ onBack, onProfile, onGuide, initial 
                 <span className="board-sub mono">{r.runs} RUNS TODAY</span>
               </span>
               <span className={`board-net mono ${r.multiplier >= 1 ? "up" : "down"}`}>
-                {r.multiplier.toFixed(2)}×
+                {formatPnl(r.multiplier - 1)}
               </span>
             </li>
           ))}
@@ -200,7 +201,7 @@ export default function LeaderboardScreen({ onBack, onProfile, onGuide, initial 
             <span className="board-sub mono">{day.you.runs} RUNS TODAY</span>
           </span>
           <span className={`board-net mono ${day.you.multiplier >= 1 ? "up" : "down"}`}>
-            {day.you.multiplier.toFixed(2)}×
+            {formatPnl(day.you.multiplier - 1)}
           </span>
         </div>
       )}
