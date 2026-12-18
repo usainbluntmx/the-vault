@@ -241,3 +241,13 @@ Queda abierto / aceptado a propósito:
 - **N10** La reserva de la house cubre una run en el peor caso, no varias simultáneas (el sweep deja 0.4 SOL, ~1 run de Auditor + margen).
 - Progresión de campaña: Till–Auditor son bóvedas paralelas por diseño; solo The Forge exige limpiar The Auditor.
 - Deseables: VRF / Private Ephemeral Rollups, WebSocket para el precio, overrides de `toml`, video demo 40–60 s.
+
+### Revisión frontend (segunda pasada, 18 dic 2026)
+
+- **N1** Invitado: `vault_guest_v1` (localStorage) ahora se lee al abrir AUTH; con sesión cerrada aparece **CONTINUE AS GUEST** y vuelve a entrar con esas credenciales (si fallan, se olvida la clave).
+- **N2** El run guardado en `sessionStorage` se valida contra `me.address` (`saved.player`): si no es del usuario actual se descarta. SIGN OUT borra `vault_run_v1`.
+- **N5 / N6** Banner **RESUME RUN · «bóveda»** en el mapa cuando hay una run guardada abierta del usuario; al pulsarlo refresca el estado y reanuda o liquida (misma lógica que la reanudación al recargar).
+- **N3** `vault_results` guarda también `bonus` y `sig` (firma del settle); cuando el sweep ya liquidó, `/api/run/settle` devuelve el bonus y la prueba on-chain.
+- **N4** El reintento de cierre por tiempo tiene backoff (700 ms → 2 s → 5 s) en vez de cada 700 ms para siempre.
+- **N7** La práctica en The Forge usa el leverage y la duración elegidos en la puerta (bot y run con los mismos términos).
+- **Seguridad** `POST /api/auth/recovery` exige la contraseña actual (la UI la pide en un formulario); `/api/analytics` acepta el token solo por header `x-analytics-token`.
