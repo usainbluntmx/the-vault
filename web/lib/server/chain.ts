@@ -314,7 +314,8 @@ async function settledEvent(
         const m = /^Program data: (.+)$/.exec(line);
         if (!m) continue;
         const ev: any = program.coder.events.decode(m[1]);
-        if (ev?.name !== "Settled") continue;
+        // The coder hands back the IDL name as-is ("Settled" -> "settled" in anchor 1.x).
+        if (String(ev?.name ?? "").toLowerCase() !== "settled") continue;
         if (ev.data.run?.toBase58?.() !== run.toBase58()) continue;
         return {
           payout: Number(ev.data.payout),
@@ -391,6 +392,15 @@ export async function settleRun(
   const progressAccount: any = await program.account.playerProgress.fetch(progress);
   const id = vaultId;
   let cleared = ((Number(progressAccount.cleared) >> id) & 1) === 1;
+  // Did THIS run clear? Mirrors the program: extracted with trades and equity
+  // at or above the vault's clear threshold. (The progress bit only says the
+  // vault was cleared at some point, so it cannot drive the badge or bonus.)
+  const clearedNow =
+    status === "extracted" &&
+    Number(runAccount.trades ?? 0) > 0 &&
+    Number(runAccount.equityAtEnd ?? 0) > 0 &&
+    BigInt(Number(runAccount.equityAtEnd ?? 0)) * 10_000n >=
+      BigInt(Number(runAccount.bankroll ?? 1000)) * BigInt(Number(runAccount.clearBps ?? 10_000));
 
   // Preferred source: the `Settled` event in this tx's logs (exact amounts,
   // immune to other players settling or paying entries at the same time).
@@ -406,8 +416,9 @@ export async function settleRun(
   } else {
     // Fallback: house balance delta (racy with concurrent settles).
     paid = Math.max(0, houseBefore - houseAfter);
+    cleared = clearedNow;
     // Must mirror CLEAR_BONUS_MULT in the program.
-    bonus = cleared && !wasCleared ? entryFee * 2 : 0;
+    bonus = clearedNow && !wasCleared ? entryFee * 2 : 0;
     payout = Math.max(0, paid - bonus);
   }
   return {
