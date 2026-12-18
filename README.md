@@ -156,7 +156,7 @@ solana program deploy target/deploy/the_vault.so \
 Vaults, house and the full lifecycle:
 
 ```bash
-cd web && node scripts/init-devnet.mts        # init_vault x5 + fund house (idempotent)
+cd web && node scripts/init-devnet.mts        # init_vault x6 + fund house (idempotent)
 node scripts/retune-vaults.mts                 # push duration/cost/cap table onto live vaults
 node scripts/e2e-devnet.mts                    # extract path: payout == formula
 node scripts/e2e-devnet.mts --lockdown         # clock runs out: payout 0
