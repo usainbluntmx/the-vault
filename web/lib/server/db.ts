@@ -72,6 +72,7 @@ export function ensureSchema(): Promise<void> {
         )
       `;
       await sql`create index if not exists vault_runs_pending on vault_runs(user_id) where settled = false`;
+      await sql`alter table vault_runs add column if not exists spent boolean not null default false`;
       await sql`
         create table if not exists vault_results (
           id bigserial primary key,

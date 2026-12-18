@@ -41,7 +41,7 @@ export default function Landing() {
           <Link href="/play" className="cta l-cta">
             PLAY NOW
           </Link>
-          <span className="l-note mono">EMAIL + PASSWORD · 0.1 SOL ON THE HOUSE</span>
+          <span className="l-note mono">PLAY AS GUEST OR WITH EMAIL · 0.1 SOL ON THE HOUSE</span>
         </div>
         <p className="l-pwa-chip mono">
           INSTALLABLE PWA · ADD IT TO YOUR HOME SCREEN FOR THE BEST EXPERIENCE ↓

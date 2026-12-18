@@ -1,6 +1,6 @@
 import type { UserRow } from "./db";
 import { rescueRun, userKeypair } from "./chain";
-import { addRunStats, markRunSettled, pendingRuns, recordRunResult } from "./users";
+import { addRunStats, claimRunSpent, markRunSettled, pendingRuns, recordRunResult } from "./users";
 
 const lastSweep = new Map<number, number>();
 const THROTTLE_MS = 30_000;
@@ -28,7 +28,10 @@ export function maybeSweep(user: UserRow): void {
           // already counted as spent when the run started).
           const first = await markRunSettled(user.id, n);
           if (first) {
-            await addRunStats(user.id, res.paid ?? 0, 0, 1);
+            // If the start confirmation never booked the entry as spent, book
+            // it here; the payout is always new at this point.
+            const owed = await claimRunSpent(user.id, n).catch(() => false);
+            await addRunStats(user.id, res.paid ?? 0, owed ? (res.entryFee ?? 0) : 0, 1);
             if (res.vaultId != null && res.equity != null) {
               await recordRunResult(
                 user.id,

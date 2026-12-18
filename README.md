@@ -10,9 +10,11 @@ payout 0.
 
 ## Try it in 60 seconds
 
-1. Open https://the-vault.zerotwolabs.xyz/play and sign up (email + password, any
-   email works — it creates a custodial devnet wallet and funds it with 0.1 SOL
-   from the faucet automatically).
+1. Open https://the-vault.zerotwolabs.xyz/play and either tap **PLAY AS GUEST**
+   (one tap, no email; the guest account is kept in this browser so you can
+   sign back in) or sign up with email + password (any email works — it creates
+   a custodial devnet wallet and funds it with 0.1 SOL from the faucet
+   automatically).
 2. Pick **The Till** (90 s, fixed 25× leverage, 0.01 SOL entry) and hit ENTER.
 3. Tap **LONG**. Watch the clock drop by 5 s and the price tick live from
    the rollup.
@@ -43,7 +45,7 @@ pay from House to run.player, write PlayerProgress, close Run
 |---|---|
 | Ephemeral Rollups | `Run` is delegated to the ER before the first order; every game instruction (`open_position`, `close_position`, `extract`, `lockdown`) executes there (~10 ms, zero fees, no wallet popups). |
 | Router | The ER endpoint is discovered at runtime from `devnet-router.magicblock.app` (`getDelegationStatus`), never hardcoded. |
-| Pricing Oracle (Pyth Lazer) | SOL/BTC/ETH feeds are read **inside the ER** on every price-sensitive instruction; owner (`PriCems…`), address, freshness (≤ 10 s) and price > 0 are checked on chain. |
+| Pricing Oracle (Pyth Lazer) | SOL/BTC/ETH feeds are read **inside the ER** on every price-sensitive instruction; owner (`PriCems…`), address, freshness (≤ 3 s) and price > 0 are checked on chain. |
 | Commit + undelegate | `commit_run` uses `MagicIntentBundleBuilder::commit_and_undelegate` as a separate instruction (the ER rejects a state write + magic-program CPI in the same ix: `ExternalAccountDataModified`). |
 | Session keys | The browser holds an ephemeral session key per run that can open/close/lockdown that single run; it can never extract or receive the payout. |
 | Permissionless lifecycle | `settle` (and `lockdown`/`commit_run` after the deadline) can be cranked by anyone; payouts always go to `run.player`. The server sweeps abandoned runs. |
@@ -63,7 +65,7 @@ pay from House to run.player, write PlayerProgress, close Run
 - settle (base): `VsxRuSoCaVyNxwhQqGozTmkMqdUbNQRqHNLvcRWZrcfQidnYdfStpY6UvdA6uu8GjT2QGPr7Q5Zr8JofmNVCAd4`
 - base txs are on [explorer.solana.com (devnet)](https://explorer.solana.com/address/99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1?cluster=devnet); ER txs are executed by the MagicBlock validator (the ER endpoint for an account is returned by the router).
 
-**Status (Dec 17, 2026): playable end-to-end on devnet.** The lifecycle
+**Status (Dec 18, 2026): playable end-to-end on devnet.** The lifecycle
 `start_run → delegate_run → ER open/close → extract → commit_run → settle` is
 verified on devnet and the payout matches the formula to the lamport; `lockdown`
 pays 0. The web client creates a custodial devnet wallet from email + password

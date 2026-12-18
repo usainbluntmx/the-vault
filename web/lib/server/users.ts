@@ -147,6 +147,22 @@ export async function recordFaucet(userId: number, sig: string, lamports: number
   `;
 }
 
+/**
+ * Flip the run's "entry booked as spent" flag. True only for the caller that
+ * actually books it, so a run whose start confirmation timed out is counted
+ * once by the sweep instead of never (or twice).
+ */
+export async function claimRunSpent(userId: number, nonce: string): Promise<boolean> {
+  await ensureSchema();
+  const sql = db();
+  const rows = await sql<{ id: number }[]>`
+    update vault_runs set spent = true
+    where user_id = ${userId} and nonce = ${nonce} and spent = false
+    returning id
+  `;
+  return rows.length > 0;
+}
+
 /** Remember a started run so a server sweep can close it if the tab is lost. */
 export async function recordRunStart(userId: number, nonce: string): Promise<void> {
   await ensureSchema();

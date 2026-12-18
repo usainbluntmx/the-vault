@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
 import { ChainError, progressFor, startRun, userKeypair } from "@/lib/server/chain";
-import { addRunStats, recordRunStart } from "@/lib/server/users";
+import { addRunStats, claimRunSpent, recordRunStart } from "@/lib/server/users";
 import { baseConnection } from "@/lib/program";
 import { clientIp, rateLimit } from "@/lib/server/guard";
 import {
@@ -87,8 +87,14 @@ export async function POST(req: Request) {
       onPrepared: async (n) => {
         await recordRunStart(user.id, n.toString()).catch((e) => console.error("run record", e));
       },
-      onSent: async () => {
-        await addRunStats(user.id, 0, entryLamports).catch((e) => console.error("stats", e));
+      onSent: async (n) => {
+        try {
+          if (await claimRunSpent(user.id, n.toString())) {
+            await addRunStats(user.id, 0, entryLamports);
+          }
+        } catch (e) {
+          console.error("stats", e);
+        }
       },
     });
     return NextResponse.json({ ...result, feed: vault.asset });

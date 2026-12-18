@@ -45,7 +45,9 @@ pub const M_CUSTOM: u8 = 1 << 2;
 /// Maximum accepted age of an oracle update, in seconds. The oracle pushes
 /// every 50-200 ms inside the ER, so a 10 s window already means "the pusher
 /// stopped"; a wider one would let a bot trade on a stale price.
-pub const MAX_PRICE_AGE_SECS: i64 = 10;
+/// The oracle refreshes every 50–200 ms; at 250× a 10 s stale price is ±7 %
+/// of the stake, so only accept a price this fresh.
+pub const MAX_PRICE_AGE_SECS: i64 = 3;
 
 /// MagicBlock oracle program that owns every whitelisted feed account.
 pub const ORACLE_PROGRAM_ID: Pubkey = pubkey!("PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd");
