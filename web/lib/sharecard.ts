@@ -2,8 +2,9 @@
  * Share card: renders a run result into a 1080×1350 PNG on a canvas and hands
  * it to the native share sheet (iOS/Android) or downloads it (desktop).
  *
- * Trading-card format: round return %, leverage used, and the entry/exit price
- * of the last position. Never the player's SOL amounts (those stay private).
+ * Trading-card format: round PnL % (every operation in the vault, leverage
+ * included), the vault's leverage, and whether the entry deposit came back —
+ * never the SOL amounts, never entry/exit prices (the vault trades at market).
  */
 
 export type RunCard = {
@@ -11,14 +12,12 @@ export type RunCard = {
   vaultNum: string;
   extracted: boolean;
   reason: string;
-  /** Payout ratio of the run (1.001 = +0.1%). */
-  multiplier: number;
+  /** PnL of the run's operations as a fraction: (equity − 1,000) ÷ 1,000. */
+  pnl: number;
   leverage?: number;
   sideUsed?: 1 | -1;
-  /** Entry price of the last position. */
-  entryPrice?: number;
-  /** Exit price of the last position. */
-  exitPrice?: number;
+  /** Whether the entry deposit was recovered (payout ≥ entry). */
+  depositRecovered: boolean;
   cleared: boolean;
   dateLabel: string;
 };
@@ -32,20 +31,12 @@ const ALARM = "#ff4d3d";
 const MONO = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif';
 
-function pctOf(multiplier: number): number {
-  return (multiplier - 1) * 100;
-}
-
-/** "+0.10%" / "−3.2%" / "−100%". */
-export function formatPct(multiplier: number): string {
-  const p = pctOf(multiplier);
+/** "+0.10%" / "−1.4%" / "−100%". */
+export function formatPnl(pnl: number): string {
+  const p = pnl * 100;
   const abs = Math.abs(p);
   const digits = abs >= 100 ? 0 : abs < 10 ? 2 : 1;
   return `${p >= 0 ? "+" : "−"}${abs.toFixed(digits)}%`;
-}
-
-function priceFmt(p: number): string {
-  return `$${p.toFixed(p < 1 ? 4 : 2)}`;
 }
 
 function background(ctx: CanvasRenderingContext2D) {
@@ -80,6 +71,29 @@ function brand(ctx: CanvasRenderingContext2D) {
   ctx.fillText("SOLANA × MAGICBLOCK", W - 110, 146);
 }
 
+/** Bordered pill: DEPOSIT RECOVERED / DEPOSIT LOST (amount never shown). */
+function depositPill(ctx: CanvasRenderingContext2D, ok: boolean, y: number) {
+  const label = ok ? "DEPOSIT RECOVERED" : "DEPOSIT LOST";
+  const color = ok ? ACID : ALARM;
+  ctx.font = `700 30px ${MONO}`;
+  const textW = ctx.measureText(label).width;
+  const padX = 26;
+  const x = 112;
+  const h = 64;
+  ctx.beginPath();
+  ctx.roundRect(x, y, textW + padX * 2, h, 32);
+  ctx.fillStyle = ok ? "rgba(198, 255, 61, 0.10)" : "rgba(255, 77, 61, 0.10)";
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + padX, y + h / 2 + 1);
+  ctx.textBaseline = "alphabetic";
+}
+
 export function drawRunCard(d: RunCard): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -91,8 +105,7 @@ export function drawRunCard(d: RunCard): HTMLCanvasElement {
   brand(ctx);
 
   const accent = d.extracted ? ACID : ALARM;
-  const pct = pctOf(d.multiplier);
-  const pctColor = !d.extracted || pct < 0 ? ALARM : ACID;
+  const pnlColor = !d.extracted || d.pnl < 0 ? ALARM : ACID;
 
   // vault line
   ctx.textAlign = "left";
@@ -112,64 +125,42 @@ export function drawRunCard(d: RunCard): HTMLCanvasElement {
   ctx.fillStyle = accent;
   ctx.fillText(d.extracted ? "EXTRACTED" : "VAULT LOCKED", 112, 430);
 
-  // main number: return of the round (leverage already baked in)
+  // main number: PnL of every operation in the vault (leverage already baked in)
   ctx.font = `500 22px ${MONO}`;
   ctx.fillStyle = MUTED;
-  ctx.fillText("ROUND RETURN", 116, 512);
+  ctx.fillText("ROUND PNL", 116, 520);
   ctx.font = `700 210px ${SANS}`;
-  ctx.fillStyle = pctColor;
-  ctx.fillText(formatPct(d.multiplier), 108, 712);
+  ctx.fillStyle = pnlColor;
+  ctx.fillText(formatPnl(d.pnl), 108, 725);
 
   // leverage, loud
-  const hasLev = Boolean(d.leverage && d.leverage > 0);
-  if (hasLev) {
+  if (d.leverage && d.leverage > 0) {
     ctx.font = `500 22px ${MONO}`;
     ctx.fillStyle = MUTED;
-    ctx.fillText("LEVERAGE", 116, 790);
-    ctx.font = `700 78px ${MONO}`;
+    ctx.fillText("LEVERAGE", 116, 815);
+    ctx.font = `700 86px ${MONO}`;
     ctx.fillStyle = ACID;
-    ctx.fillText(
-      `${d.leverage}× ${d.sideUsed === -1 ? "SHORT" : "LONG"}`,
-      110,
-      870,
-    );
+    ctx.fillText(`${d.leverage}× ${d.sideUsed === -1 ? "SHORT" : "LONG"}`, 110, 905);
   }
 
-  // entry / exit of the last position (market prices only, no SOL amounts)
-  const hasPrices =
-    typeof d.entryPrice === "number" &&
-    d.entryPrice > 0 &&
-    typeof d.exitPrice === "number" &&
-    d.exitPrice > 0;
-  if (hasPrices) {
-    const yLab = hasLev ? 950 : 790;
-    const yVal = hasLev ? 1008 : 850;
-    ctx.font = `500 22px ${MONO}`;
-    ctx.fillStyle = MUTED;
-    ctx.textAlign = "left";
-    ctx.fillText("ENTRY", 116, yLab);
-    ctx.fillText("EXIT", 580, yLab);
-    ctx.font = `600 56px ${MONO}`;
-    ctx.fillStyle = INK;
-    ctx.fillText(priceFmt(d.entryPrice as number), 112, yVal);
-    ctx.fillText(priceFmt(d.exitPrice as number), 576, yVal);
-  }
+  // deposit outcome (never the amount)
+  depositPill(ctx, d.depositRecovered, 980);
 
   // divider
   ctx.strokeStyle = "#1a2230";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(120, 1064);
-  ctx.lineTo(W - 120, 1064);
+  ctx.moveTo(120, 1100);
+  ctx.lineTo(W - 120, 1100);
   ctx.stroke();
 
   // reason + date
   ctx.textAlign = "left";
   ctx.font = `500 26px ${MONO}`;
   ctx.fillStyle = MUTED;
-  ctx.fillText(d.reason, 114, 1124);
+  ctx.fillText(d.reason, 114, 1156);
   ctx.textAlign = "right";
-  ctx.fillText(d.dateLabel.toUpperCase(), W - 120, 1124);
+  ctx.fillText(d.dateLabel.toUpperCase(), W - 120, 1156);
 
   // footer
   ctx.textAlign = "left";
@@ -193,8 +184,9 @@ export async function shareRunCard(d: RunCard): Promise<"shared" | "saved" | "ca
     const file = new File([blob], `the-vault-${slug}.png`, { type: "image/png" });
     const lev =
       d.leverage && d.leverage > 0 ? ` · ${d.leverage}× ${d.sideUsed === -1 ? "SHORT" : "LONG"}` : "";
+    const dep = d.depositRecovered ? " · deposit recovered" : " · deposit lost";
     const text = d.extracted
-      ? `${formatPct(d.multiplier)}${lev} on ${d.vaultName} in THE VAULT. Extract before the clock hits zero.`
+      ? `${formatPnl(d.pnl)}${lev}${dep} on ${d.vaultName} in THE VAULT. Extract before the clock hits zero.`
       : `The vault locked on me in ${d.vaultName}. Extract before the clock hits zero.`;
     const share = navigator as Navigator & {
       canShare?: (data: { files: File[] }) => boolean;

@@ -13,7 +13,7 @@ import {
   type Run,
   type Side,
 } from "./game.ts";
-import { leverageOptions, type Vault } from "./vaults.ts";
+import type { Vault } from "./vaults.ts";
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -42,8 +42,7 @@ export class PracticeBot {
   constructor(vault: Vault, startRun: Run, now: number, seed = 1) {
     this.run = startRun;
     this.rand = mulberry32(seed);
-    const chips = leverageOptions(vault);
-    this.leverage = chips[chips.length - 1];
+    this.leverage = vault.leverage;
     this.tradesLeft = 2 + Math.floor(this.rand() * 3); // 2–4 setups per run
     this.nextDecisionAt = now + 1_500 + Math.floor(this.rand() * 3_500);
     this.label = "BOT";

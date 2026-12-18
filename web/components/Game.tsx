@@ -52,9 +52,6 @@ type Screen =
       entry: number;
       leverage?: number;
       sideUsed?: 1 | -1;
-      /** Last position's entry price and the price at exit (for the share card). */
-      lastEntry?: number;
-      exitPrice?: number;
       links: { start?: string; settle?: string; orders: string[] };
     };
 
@@ -178,8 +175,6 @@ export default function Game() {
   const pRunRef = useRef<Run | null>(null);
   const pBotRef = useRef<PracticeBot | null>(null);
   const priceRef = useRef(0);
-  /** Last (or only) position of the current run, for the share card. */
-  const lastPosRef = useRef<{ entry: number; exit?: number } | undefined>(undefined);
 
   const flash = useCallback((msg: string) => {
     setNotice(msg);
@@ -277,7 +272,6 @@ export default function Game() {
       setEpoch((x) => x + 1);
       syncClock();
       const ctx = await (await rc()).startLiveRun(vault, me.address, custom);
-      lastPosRef.current = undefined;
       sfx("open");
       buzz(12);
       setScreen({ kind: "run", vault, ctx });
@@ -296,7 +290,6 @@ export default function Game() {
     setPending("open");
     try {
       const ctx = await (await rc()).liveOpen(screen.ctx, side, leverage);
-      if (ctx.entryPrice > 0) lastPosRef.current = { entry: ctx.entryPrice };
       sfx("open");
       buzz(12);
       setScreen({ ...screen, ctx });
@@ -337,8 +330,6 @@ export default function Game() {
       entry: s.entryFee ?? vault.entryLamports,
       leverage: ctx.leverage,
       sideUsed: ctx.sideUsed,
-      lastEntry: lastPosRef.current?.entry,
-      exitPrice: lastPosRef.current?.exit ?? (priceRef.current || undefined),
       links: {
         start: ctx.startSig,
         settle: s.sig,
@@ -360,9 +351,6 @@ export default function Game() {
     const { vault, ctx } = screen;
     try {
       const next = await (await rc()).liveClose(ctx);
-      if (lastPosRef.current && !lastPosRef.current.exit) {
-        lastPosRef.current.exit = priceRef.current || undefined;
-      }
       sfx("close");
       buzz(8);
       setScreen({ ...screen, ctx: next });
@@ -382,9 +370,6 @@ export default function Game() {
     setBusy(true);
     setPending("extract");
     const { vault, ctx } = screen;
-    if (lastPosRef.current && !lastPosRef.current.exit) {
-      lastPosRef.current.exit = priceRef.current || undefined;
-    }
     try {
       await finish(async () => (await rc()).liveExtract(ctx), vault, ctx);
     } catch (e) {
@@ -698,8 +683,6 @@ export default function Game() {
         entry={screen.entry}
         leverage={screen.leverage}
         sideUsed={screen.sideUsed}
-        lastEntry={screen.lastEntry}
-        exitPrice={screen.exitPrice}
         links={screen.links}
         onRetry={() => enter(screen.vault, lastCustom.current)}
         onMap={() => setScreen({ kind: "map" })}

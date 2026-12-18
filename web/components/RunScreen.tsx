@@ -12,7 +12,7 @@ import {
   type Run,
   type Side,
 } from "@/lib/game";
-import { leverageOptionsFor, type Vault } from "@/lib/vaults";
+import type { Vault } from "@/lib/vaults";
 import { play as sfx } from "@/lib/sfx";
 
 type Props = {
@@ -88,10 +88,6 @@ export default function RunScreen({
   const now = useNow(250) + clockSkew;
   const busy = pending !== null;
   const [askExit, setAskExit] = useState(false);
-  const options = leverageOptionsFor(run.maxLeverage);
-  // Default to the top chip: with real price volatility, low leverage
-  // cannot move the loot enough to clear anything.
-  const [leverage, setLeverage] = useState(options[options.length - 1]);
 
   const shownPrice = useSmoothValue(price);
   const prevPrice = useRef(price);
@@ -230,23 +226,15 @@ export default function RunScreen({
           </div>
         ) : (
           <>
-            <div className="lev" role="group" aria-label="Leverage">
-              {options.map((x) => (
-                <button
-                  key={x}
-                  type="button"
-                  className={`chip ${x === leverage ? "on" : ""}`}
-                  onClick={() => setLeverage(x)}
-                >
-                  {x}×
-                </button>
-              ))}
+            {/* One fixed leverage per vault: no dial to fiddle with mid-run. */}
+            <div className="lev" aria-label="Leverage">
+              <span className="chip on">{run.maxLeverage}×</span>
             </div>
             <div className="sides">
               <button
                 type="button"
                 className="side-btn long"
-                onClick={() => onOpen(1, leverage)}
+                onClick={() => onOpen(1, run.maxLeverage)}
                 disabled={locked || busy}
               >
                 {pending === "open" ? "…" : "LONG"}
@@ -254,7 +242,7 @@ export default function RunScreen({
               <button
                 type="button"
                 className="side-btn short"
-                onClick={() => onOpen(-1, leverage)}
+                onClick={() => onOpen(-1, run.maxLeverage)}
                 disabled={locked || busy}
               >
                 {pending === "open" ? "…" : "SHORT"}

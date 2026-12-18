@@ -76,7 +76,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 1,
     duration: 90,
     cost: 5,
-    leverage: 50,
+    leverage: 25,
     entryLamports: 10_000_000,
     capBps: 11_000,
     clearBps: 10_000,
@@ -95,13 +95,13 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 1,
     duration: 70,
     cost: 10,
-    leverage: 200,
+    leverage: 100,
     entryLamports: 10_000_000,
     capBps: 15_000,
     clearBps: 10_500,
     brief: [
       "Few orders fit before the clock dies.",
-      "Each order burns 10 seconds; up to {LEV}× leverage.",
+      "Each order burns 10 seconds. The vault trades at {LEV}×.",
       "Loot is your equity: moves up and down with the price while you hold.",
       "Payout = entry × loot ÷ 1,000. Clear at 1.05×; cap 1.50×.",
     ],
@@ -114,7 +114,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 2,
     duration: 100,
     cost: 6,
-    leverage: 200,
+    leverage: 150,
     entryLamports: 10_000_000,
     capBps: 20_000,
     clearBps: 10_500,
@@ -122,7 +122,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Trades BTC. While a position is open your loot reads ???.",
       "Close the position to reveal your equity.",
-      "Up to {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
+      "Trades at {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
       "Clear at 1.05×; cap 2.00×.",
     ],
   },
@@ -142,7 +142,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Trades ETH. Every second holding a position burns 1 extra second.",
       "Close early to stop the bleed.",
-      "Up to {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
+      "Trades at {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
       "Clear at 1.05×; cap 2.00×.",
     ],
   },
@@ -154,7 +154,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     skulls: 3,
     duration: 80,
     cost: 8,
-    leverage: 200,
+    leverage: 250,
     entryLamports: 20_000_000,
     capBps: 30_000,
     clearBps: 11_000,
@@ -163,7 +163,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     brief: [
       "Everything at once: hidden loot and holding drain.",
       "Orders burn 8s; each second held burns 1 more.",
-      "Up to {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
+      "Trades at {LEV}× leverage. Payout = entry × loot ÷ 1,000.",
       "Clear at 1.10×; cap 3.00×.",
     ],
   },
@@ -183,7 +183,7 @@ const SEEDS: Omit<Vault, "entry">[] = [
     requires: 4,
     brief: [
       "You choose the leverage, the entry and the clock.",
-      "Bigger leverage moves the loot faster; the entry is your stake.",
+      "Your leverage is locked for the whole run. The entry is your stake.",
       "Payout = entry × loot ÷ 1,000, cap 2.00×.",
       "Clear at 1.00×: the first clear pays a bonus of 2× entry.",
     ],
@@ -211,18 +211,4 @@ export const VAULTS: Vault[] = SEEDS.map((seed) => ({
   brief: seed.brief?.map((line) => line.replace("{LEV}", String(seed.leverage))),
 }));
 
-/** Leverage chips for a vault whose max leverage is `max`. */
-export function leverageOptionsFor(max: number): number[] {
-  if (max <= 1) return [1];
-  if (max === 2) return [1, 2];
-  if (max <= 3) return [1, 2, 3];
-  if (max <= 5) return [1, 2, 3, 5];
-  if (max <= 8) return [2, 5, 8];
-  if (max <= 10) return [2, 5, 10];
-  if (max <= 50) return [10, 25, max];
-  return [50, 100, max];
-}
 
-export function leverageOptions(vault: Vault): number[] {
-  return leverageOptionsFor(vault.leverage);
-}

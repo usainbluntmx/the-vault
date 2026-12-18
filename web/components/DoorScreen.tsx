@@ -96,7 +96,7 @@ export default function DoorScreen({
             <dd>−{vault.cost}s</dd>
           </div>
           <div>
-            <dt>MAX</dt>
+            <dt>LEVERAGE</dt>
             <dd>{maxLev}×</dd>
           </div>
           <div>

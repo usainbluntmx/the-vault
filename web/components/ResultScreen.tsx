@@ -27,9 +27,6 @@ type Props = {
   /** Leverage/side of the last position (kept client-side: the run zeroes them on close). */
   leverage?: number;
   sideUsed?: 1 | -1;
-  /** Entry price of the last position and the price at exit (for the share card). */
-  lastEntry?: number;
-  exitPrice?: number;
   /** On-chain proof: base txs get an explorer link, order sigs are ER txs. */
   links: { start?: string; settle?: string; orders: string[] };
   onRetry: () => void;
@@ -52,8 +49,6 @@ export default function ResultScreen({
   entry,
   leverage,
   sideUsed,
-  lastEntry,
-  exitPrice,
   links,
   onRetry,
   onMap,
@@ -79,11 +74,10 @@ export default function ResultScreen({
       vaultNum: String(vault.id + 1).padStart(2, "0"),
       extracted,
       reason: REASON[outcome.reason] ?? "BANKED",
-      multiplier: outcome.multiplier,
+      pnl: run.bankroll > 0 ? (outcome.equity - run.bankroll) / run.bankroll : 0,
       leverage,
       sideUsed,
-      entryPrice: lastEntry,
-      exitPrice,
+      depositRecovered: extracted && outcome.multiplier >= 1,
       cleared,
       dateLabel: new Date().toLocaleDateString("en-US", {
         month: "short",

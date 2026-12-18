@@ -17,7 +17,7 @@ import {
   type Run,
   type Side,
 } from "./game.ts";
-import { leverageOptions, type Vault } from "./vaults.ts";
+import type { Vault } from "./vaults.ts";
 
 /** Per-second log-return sigma measured on devnet feeds (fraction, not %). */
 export const SIGMA_PER_SEC: Record<string, number> = {
@@ -78,16 +78,11 @@ function gauss(rand: () => number): number {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
-function pick<T>(arr: readonly T[], rand: () => number): T {
-  return arr[Math.floor(rand() * arr.length)];
-}
-
 /** One simulated run. Returns the final Run (status tells how it ended). */
 export function simulateRun(vault: Vault, rand: () => number, opts: SimOptions = {}): Run {
   const sigma = (SIGMA_PER_SEC[vault.asset] ?? SIGMA_PER_SEC.SOL) * (opts.volMult ?? 1);
   const policy = opts.policy ?? "active";
-  const chips = leverageOptions(vault);
-  const leverage = opts.leverage ?? pick(chips, rand);
+  const leverage = opts.leverage ?? vault.leverage;
   // Side is a coin flip: the price walk has no drift, so there is no edge.
   const side: Side = rand() < 0.5 ? 1 : -1;
   const holdSecs =

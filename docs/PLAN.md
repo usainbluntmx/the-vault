@@ -16,7 +16,7 @@ Verificado en devnet y en producción:
 - **Motor y contrato:** reloj, posición LONG/SHORT con apalancamiento, PnL, equity floor, `extract`/`lockdown`, delegación ER, `commit_run`, `settle` con payout == fórmula (±0 lamparks) y `lockdown` pagando 0. `cargo test` verde (9 tests).
 - **Instrucciones:** `init_vault`, `update_vault`, `start_run`, `start_run_custom` (The Forge), `delegate_run`, `open_position`, `close_position`, `extract`, `commit_run`, `lockdown`, `settle`.
 - **Bóvedas:** 5 de campaña + **The Forge** (custom: eliges leverage, entrada y reloj; se desbloquea limpiando The Auditor) + **The Bell** (teaser bloqueado de temporada 2).
-- **Web:** landing, MAP (5 nodos + Forge + candado), DOOR, RUN (gráfica, reloj, loot, LONG/SHORT, leverage, EXTRACT), RESULT (loot, loot multiplier con 3.er decimal cuando aplica, payout, proof on-chain), **Perfil**, **Ranks** (leaderboard global por net SOL), **How to play**, **dock** flotante estilo iOS, **Daily Vault** con tablero del día, tarjeta de resultado compartible (PNG: retorno % de la ronda, leverage grande, entry/exit de la última posición; sin montos en SOL), SFX sintetizados + haptics con mute, PWA instalable (iOS/Android), UI móvil verificada 320→844 px.
+- **Web:** landing, MAP (5 nodos + Forge + candado), DOOR, RUN (gráfica, reloj, loot, LONG/SHORT, leverage, EXTRACT), RESULT (loot, loot multiplier con 3.er decimal cuando aplica, payout, proof on-chain), **Perfil**, **Ranks** (leaderboard global por net SOL), **How to play**, **dock** flotante estilo iOS, **Daily Vault** con tablero del día, tarjeta de resultado compartible (PNG: PnL % de toda la ronda, leverage grande, badge DEPOSIT RECOVERED/LOST; sin montos en SOL ni precios), SFX sintetizados + haptics con mute, PWA instalable (iOS/Android), UI móvil verificada 320→844 px.
 - **Cuentas:** custodiales con email+contraseña, faucet de 0.1 SOL por cuenta, sesión persistente, wallet chip; cuentas legacy descifrables (fallback sha256).
 - **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marca `ok:false` si la house baja de 1 SOL y la UI avisa), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres con `vault_results`; sweep de runs abandonadas; hardening de extracción (`extract-guard`) y de faucet (límite por IP + tope horas).
 - **Cuentas y producto:** registro/login custodial, código de recuperación de un solo uso, cambio de correo desde PROFILE, PRACTICE gratis contra un bot off-chain desde cada puerta, analytics propio (`vault_events`, `POST /api/events`, `GET /api/analytics`, `npm run stats`).
@@ -104,12 +104,12 @@ Off-chain (Postgres): `users` (wallet custodial cifrada, password hash), `sessio
 
 | id | Nombre | Activo | Duración | Costo/orden | Lev. máx | Modificador | Entrada | Tope | Clear |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | **The Till** | SOL | 90 s | 5 s | 50× | — | 0.01 SOL | 1.10× | 1.00× |
-| 1 | **The Fuse** | SOL | 70 s | 10 s | 200× | — | 0.01 SOL | 1.50× | 1.05× |
-| 2 | **The Fog** | BTC | 100 s | 6 s | 200× | `HIDDEN_LOOT` | 0.01 SOL | 2.00× | 1.05× |
+| 0 | **The Till** | SOL | 90 s | 5 s | 25× | — | 0.01 SOL | 1.10× | 1.00× |
+| 1 | **The Fuse** | SOL | 70 s | 10 s | 100× | — | 0.01 SOL | 1.50× | 1.05× |
+| 2 | **The Fog** | BTC | 100 s | 6 s | 150× | `HIDDEN_LOOT` | 0.01 SOL | 2.00× | 1.05× |
 | 3 | **The Leak** | ETH | 90 s | 5 s | 200× | `HOLD_DRAIN` | 0.02 SOL | 2.00× | 1.05× |
-| 4 | **The Auditor** | SOL | 80 s | 8 s | 200× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.02 SOL | 3.00× | 1.10× |
-| 5 | **The Forge** | SOL | 30–180 s (eliges) | 5 s | 200× | `CUSTOM` (lev. 50/100/200, entrada 0.01/0.02/0.05) | eliges | 2.00× | 1.00× |
+| 4 | **The Auditor** | SOL | 80 s | 8 s | 250× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.02 SOL | 3.00× | 1.10× |
+| 5 | **The Forge** | SOL | 30–180 s (eliges) | 5 s | 50/100/200× (elige, fijo por ronda) | `CUSTOM` (entrada 0.01/0.02/0.05) | eliges | 2.00× | 1.00× |
 | 6 | **The Bell** | — | — | — | — | teaser | — | — | — |
 
 Cada una enseña un verbo: operar gasta reloj → pocas decisiones → estimar sin ver → salir → todo junto → tú decides.
@@ -123,7 +123,7 @@ Cuatro pantallas de juego, una acción primaria cada una:
 
 1. **MAP** — camino con 5 nodos + Forge + candado, avatar, calaveras de dificultad, mejor loot; Daily Vault y acceso a Ranks. Tocar un nodo. Cero párrafos.
 2. **DOOR** — nombre, **una** regla en 3–5 palabras, entrada, un botón `ENTER`.
-3. **RUN** — gráfica de precio, barra de reloj, loot, `LONG` / `SHORT`, selector de leverage, `EXTRACT`. Nada más.
+3. **RUN** — gráfica de precio, barra de reloj, loot, `LONG` / `SHORT`, leverage fijo de la bóveda, `EXTRACT`. Nada más. El leverage no se elige en la ronda (solo en The Forge, en la puerta).
 4. **RESULT** — loot multiplier (2 decimales + tercero si aplica), payout, ledger ENTRY/PAYOUT/NET, proof on-chain, `RETRY` / `MAP` / compartir tarjeta.
 
 Además: landing, auth, Perfil, Ranks, How to play, dock flotante.
@@ -203,7 +203,7 @@ y el pipeline de deploy en Dokploy.
 ## 12. Pendientes (backlog priorizado)
 
 ### P0 — para cerrar devnet / demo
-1. ~~**Simulador de tuning**~~ — hecho (`lib/sim.ts`, `scripts/tune.mts`, `docs/TUNING.md`); retune aplicado: leverage 50× Till / 200× Fuse-Fog-Leak-Auditor-Forge, `MAX_LEVERAGE` 250.
+1. ~~**Simulador de tuning**~~ — hecho (`lib/sim.ts`, `scripts/tune.mts`, `docs/TUNING.md`); retune aplicado: leverage fijo 25× Till / 100× Fuse / 150× Fog / 200× Leak / 250× Auditor, Forge elige 50/100/200×, `MAX_LEVERAGE` 250.
 2. ~~**Verificación de la house**~~ — hecha: 4.09 SOL en devnet y el peor caso reservado por `start_run` (cap 3× + bonus 2× de 0.02 SOL = 0.10 SOL) sobra; `e2e-devnet.mts` pagó sin `HouseUnderfunded`.
 3. **Prueba en device real (iOS + Android):** PWA instalada, share card nativa, safe areas, teclado en auth.
 4. **Video demo 40–60 s** (una run ganada y una perdida).
