@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { track } from "@/lib/analytics";
 
 type Props = { onAuthed: () => void };
@@ -28,6 +28,21 @@ export default function AuthScreen({ onAuthed }: Props) {
   /** Shown once after signup or a reset: the only way back in if the password is lost. */
   const [savedCode, setSavedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** Player-as-guest credentials kept in localStorage: the only way back in after sign out. */
+  const [guestCreds, setGuestCreds] = useState<{ email: string; password: string } | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("vault_guest_v1");
+      if (!raw) return;
+      const o = JSON.parse(raw) as { email?: unknown; password?: unknown };
+      if (typeof o.email === "string" && typeof o.password === "string") {
+        setGuestCreds({ email: o.email, password: o.password });
+      }
+    } catch {
+      /* ignore malformed storage */
+    }
+  }, []);
 
   async function post(path: string, body: Record<string, string>): Promise<AuthData> {
     const res = await fetch(`/api/auth/${path}`, {
@@ -89,6 +104,27 @@ export default function AuthScreen({ onAuthed }: Props) {
       }
       onAuthed();
     } catch (e) {
+      setErr(e instanceof Error ? e.message : "NO CONNECTION");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function continueGuest() {
+    if (busy || !guestCreds) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await post("login", guestCreds);
+      onAuthed();
+    } catch (e) {
+      // The guest account is gone or the password no longer matches: forget it.
+      try {
+        localStorage.removeItem("vault_guest_v1");
+      } catch {
+        /* ignore */
+      }
+      setGuestCreds(null);
       setErr(e instanceof Error ? e.message : "NO CONNECTION");
     } finally {
       setBusy(false);
@@ -202,6 +238,12 @@ export default function AuthScreen({ onAuthed }: Props) {
         </form>
 
         {err && <p className="auth-error">{err}</p>}
+
+        {mode !== "recover" && guestCreds && (
+          <button type="button" className="cta" onClick={continueGuest} disabled={busy}>
+            {busy ? "OPENING…" : "CONTINUE AS GUEST"}
+          </button>
+        )}
 
         {mode !== "recover" && (
           <button type="button" className="ghost guest-btn" onClick={guest} disabled={busy}>

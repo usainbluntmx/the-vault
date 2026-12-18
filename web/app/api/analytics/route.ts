@@ -7,7 +7,8 @@ import { clientIp, rateLimit } from "@/lib/server/guard";
 /**
  * Analytics summary. The token is derived from VAULT_MASTER_KEY so no extra
  * env var is needed: `sha256("vault-analytics:" + VAULT_MASTER_KEY)`.
- * Send it as `x-analytics-token` or `?token=`.
+ * Send it only as the `x-analytics-token` header: a query string leaks into
+ * proxy logs and browser history.
  */
 export async function GET(req: Request) {
   try {
@@ -17,8 +18,7 @@ export async function GET(req: Request) {
     if (!rateLimit(`analytics:${clientIp(req)}`, 30, 60_000)) {
       return NextResponse.json({ error: "too_many" }, { status: 429 });
     }
-    const url = new URL(req.url);
-    const given = req.headers.get("x-analytics-token") ?? url.searchParams.get("token") ?? "";
+    const given = req.headers.get("x-analytics-token") ?? "";
     const expected = sha256Hex(`vault-analytics:${master}`);
     const a = Buffer.from(given);
     const b = Buffer.from(expected);

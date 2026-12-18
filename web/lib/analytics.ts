@@ -14,6 +14,7 @@ export type EventName =
   | "practice_finish"
   | "email_change"
   | "faucet_claim"
+  | "recovery_rotate"
   | "recover_used";
 
 export function track(name: EventName, props?: Record<string, string | number | boolean>): void {

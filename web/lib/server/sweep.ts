@@ -38,6 +38,8 @@ export function maybeSweep(user: UserRow): void {
                 res.entryFee ?? 0,
                 Boolean(res.cleared),
                 n,
+                res.bonus ?? 0,
+                res.sig,
               ).catch(() => {});
             }
           }

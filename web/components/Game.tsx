@@ -39,8 +39,8 @@ type Screen =
   | { kind: "board" }
   | { kind: "door"; vault: Vault }
   | { kind: "run"; vault: Vault; ctx: RunView }
-  | { kind: "practice"; vault: Vault }
-  | { kind: "practiceResult"; vault: Vault; mine: Run; bot: Run }
+  | { kind: "practice"; vault: Vault; custom?: CustomConfig }
+  | { kind: "practiceResult"; vault: Vault; mine: Run; bot: Run; custom?: CustomConfig }
   | {
       kind: "result";
       vault: Vault;
@@ -168,6 +168,8 @@ export default function Game() {
   const [pending, setPending] = useState<"enter" | "open" | "close" | "extract" | null>(null);
   const [epoch, setEpoch] = useState(0);
   const [guide, setGuide] = useState(false);
+  /** Run saved in sessionStorage that belongs to this wallet (RESUME banner on the map). */
+  const [savedRun, setSavedRun] = useState<RunView | null>(null);
   const [skew, setSkew] = useState(0);
   const lastCustom = useRef<CustomConfig | undefined>(undefined);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -397,16 +399,20 @@ export default function Game() {
 
   /* ------------------------------ practice ------------------------------ */
 
-  function startPractice(vault: Vault) {
+  function startPractice(vault: Vault, custom?: CustomConfig) {
+    // Forge practice mirrors the terms chosen at the door (leverage + clock).
+    const eff: Vault = custom
+      ? { ...vault, leverage: custom.leverage, duration: custom.durationSecs }
+      : vault;
     const now = Date.now();
-    const mine = createRun(vault, now);
-    const bot = new PracticeBot(vault, createRun(vault, now), now, (now ^ (vault.id * 7919)) >>> 0);
+    const mine = createRun(eff, now);
+    const bot = new PracticeBot(eff, createRun(eff, now), now, (now ^ (vault.id * 7919)) >>> 0);
     pRunRef.current = mine;
     pBotRef.current = bot;
     setPRun(mine);
     setPBot(bot.run);
     setEpoch((x) => x + 1);
-    setScreen({ kind: "practice", vault });
+    setScreen({ kind: "practice", vault, custom });
     track("practice_start", { vault: vault.id });
   }
 
@@ -485,7 +491,7 @@ export default function Game() {
     setPBot(botRun);
     const win = pRun.equityAtEnd > (botRun.equityAtEnd || 0);
     track("practice_finish", { vault: screen.vault.id, win });
-    setScreen({ kind: "practiceResult", vault: screen.vault, mine: pRun, bot: botRun });
+    setScreen({ kind: "practiceResult", vault: screen.vault, mine: pRun, bot: botRun, custom: screen.custom });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pRun, screen]);
 
@@ -526,6 +532,12 @@ export default function Game() {
       const c = await rc();
       const saved = c.loadRun();
       if (!saved) return;
+      // A saved run belongs to the wallet that started it: never resume
+      // someone else's run on a shared device.
+      if (saved.player !== me.address) {
+        c.clearRun();
+        return;
+      }
       const vault = VAULTS.find((v) => v.id === saved.vaultId);
       if (!vault) {
         c.clearRun();
@@ -557,6 +569,59 @@ export default function Game() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.signedIn]);
+
+  // Surface a saved live run on the map: leaving with ← is not a dead end.
+  useEffect(() => {
+    if (!me?.signedIn || !me.address) {
+      setSavedRun(null);
+      return;
+    }
+    if (screen.kind !== "map") return;
+    let alive = true;
+    rc()
+      .then((c) => {
+        if (!alive) return;
+        const s = c.loadRun();
+        if (s && s.player !== me.address) {
+          c.clearRun();
+          setSavedRun(null);
+          return;
+        }
+        setSavedRun(s);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [screen.kind, me?.signedIn, me?.address]);
+
+  async function resumeSaved(saved: RunView) {
+    if (busy) return;
+    const vault = VAULTS.find((v) => v.id === saved.vaultId);
+    if (!vault) {
+      (await rc()).clearRun();
+      setSavedRun(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      const c = await rc();
+      const view = await c.refreshRunView(saved);
+      if (view.status === "open" && Date.now() + skew < view.deadline) {
+        setEpoch((x) => x + 1);
+        setSavedRun(null);
+        setScreen({ kind: "run", vault, ctx: view });
+        return;
+      }
+      const res = await c.liveResume(view);
+      setSavedRun(null);
+      if (res) await finish(async () => res, vault, view);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!me) {
     return <main className="shell" />;
@@ -626,7 +691,7 @@ export default function Game() {
         address={me.address}
         lamports={me.balance}
         onEnter={(custom) => enter(screen.vault, custom)}
-        onPractice={() => startPractice(screen.vault)}
+        onPractice={(custom) => startPractice(screen.vault, custom)}
         onBack={() => setScreen({ kind: "map" })}
         busy={pending === "enter"}
       />
@@ -681,7 +746,7 @@ export default function Game() {
         vault={screen.vault}
         mine={screen.mine}
         bot={screen.bot}
-        onRetry={() => startPractice(screen.vault)}
+        onRetry={() => startPractice(screen.vault, screen.custom)}
         onMap={() => setScreen({ kind: "map" })}
       />
     );
@@ -713,6 +778,18 @@ export default function Game() {
       {needsFunds ? (
         <button type="button" className="notice notice-btn" onClick={retryFaucet} disabled={busy}>
           {busy ? "FUNDING…" : "RETRY FAUCET"}
+        </button>
+      ) : screen.kind === "map" && savedRun ? (
+        <button
+          type="button"
+          className="notice notice-btn"
+          style={{ borderColor: "rgba(198, 255, 61, 0.6)", color: "#c6ff3d" }}
+          onClick={() => resumeSaved(savedRun)}
+          disabled={busy}
+        >
+          {busy
+            ? "RESUMING…"
+            : `RESUME RUN · ${(VAULTS.find((v) => v.id === savedRun.vaultId)?.name ?? "THE VAULT").toUpperCase()}`}
         </button>
       ) : (
         notice && <div className="notice">{notice}</div>

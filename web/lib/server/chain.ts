@@ -475,6 +475,9 @@ export async function rescueRun(
 ): Promise<{
   status: "settled" | "gone" | "active";
   paid?: number;
+  paidPayout?: number;
+  bonus?: number;
+  sig?: string;
   vaultId?: number;
   equity?: number;
   entryFee?: number;
@@ -536,6 +539,9 @@ export async function rescueRun(
     return {
       status: "settled",
       paid: result.paid,
+      paidPayout: result.payout,
+      bonus: result.bonus,
+      sig: result.sig,
       vaultId: result.vaultId,
       equity: result.equity,
       entryFee: result.entryFee,

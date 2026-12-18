@@ -138,9 +138,22 @@ export default function RunScreen({
   // transaction is in flight, and a one-shot call would leave the screen stuck.
   useEffect(() => {
     if (!expired || run.status !== "open") return;
-    onExpireRef.current();
-    const id = setInterval(() => onExpireRef.current(), 700);
-    return () => clearInterval(id);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // Retry quickly at first, then back off: a dead ER must not hammer the API.
+    const delays = [700, 2000, 5000];
+    let attempt = 0;
+    const tick = () => {
+      if (cancelled) return;
+      onExpireRef.current();
+      timer = setTimeout(tick, delays[Math.min(attempt, delays.length - 1)]);
+      attempt += 1;
+    };
+    timer = setTimeout(tick, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [expired, run.status]);
 
   const locked = expired || run.status !== "open";

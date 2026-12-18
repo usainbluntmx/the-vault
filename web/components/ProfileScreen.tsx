@@ -64,6 +64,8 @@ export default function ProfileScreen({
   const [recovery, setRecovery] = useState<string | null>(null);
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeErr, setCodeErr] = useState<string | null>(null);
+  const [recOpen, setRecOpen] = useState(false);
+  const [recPw, setRecPw] = useState("");
   const [emailOpen, setEmailOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [emailPw, setEmailPw] = useState("");
@@ -132,17 +134,32 @@ export default function ProfileScreen({
     }
   }
 
-  async function issueRecovery() {
+  async function issueRecovery(e: React.FormEvent) {
+    e.preventDefault();
     if (codeBusy) return;
     setCodeBusy(true);
     setCodeErr(null);
     try {
-      const res = await fetch("/api/auth/recovery", { method: "POST" });
+      const res = await fetch("/api/auth/recovery", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password: recPw }),
+      });
       const data = (await res.json().catch(() => ({}))) as { recoveryCode?: string; error?: string };
-      if (!res.ok || !data.recoveryCode) throw new Error(data.error ?? "error");
+      if (!res.ok || !data.recoveryCode) {
+        const msg: Record<string, string> = {
+          bad_credentials: "WRONG PASSWORD",
+          too_many: "TOO MANY TRIES, WAIT A BIT",
+          unauthorized: "SESSION EXPIRED",
+        };
+        throw new Error(msg[data.error ?? ""] ?? "COULD NOT ISSUE A CODE, TRY AGAIN");
+      }
       setRecovery(data.recoveryCode);
-    } catch {
-      setCodeErr("COULD NOT ISSUE A CODE, TRY AGAIN");
+      setRecOpen(false);
+      setRecPw("");
+      track("recovery_rotate");
+    } catch (err) {
+      setCodeErr(err instanceof Error ? err.message : "NO CONNECTION");
     } finally {
       setCodeBusy(false);
     }
@@ -221,21 +238,55 @@ export default function ProfileScreen({
       </section>
 
       <section className="p-recovery">
-        <button
-          type="button"
-          className="ghost"
-          onClick={issueRecovery}
-          disabled={codeBusy}
-        >
-          {codeBusy ? "GENERATING…" : recovery ? "NEW RECOVERY CODE" : "RECOVERY CODE"}
-        </button>
+        {recOpen ? (
+          <form className="auth-form" onSubmit={issueRecovery}>
+            <label className="auth-field">
+              <span>CURRENT PASSWORD</span>
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={recPw}
+                onChange={(e) => setRecPw(e.target.value)}
+                disabled={codeBusy}
+              />
+            </label>
+            <button type="submit" className="cta" disabled={codeBusy}>
+              {codeBusy ? "GENERATING…" : "GENERATE NEW CODE"}
+            </button>
+            <button
+              type="button"
+              className="auth-toggle"
+              onClick={() => {
+                setRecOpen(false);
+                setRecPw("");
+                setCodeErr(null);
+              }}
+            >
+              CANCEL
+            </button>
+            {codeErr && <p className="auth-error">{codeErr}</p>}
+          </form>
+        ) : (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              setRecOpen(true);
+              setCodeErr(null);
+            }}
+            disabled={codeBusy}
+          >
+            {recovery ? "NEW RECOVERY CODE" : "RECOVERY CODE"}
+          </button>
+        )}
         {recovery && (
           <div className="p-code">
             <span className="k mono">SAVE IT — SHOWN ONCE, REPLACES THE OLD ONE</span>
             <b className="mono auth-code">{recovery}</b>
           </div>
         )}
-        {codeErr && <p className="auth-error">{codeErr}</p>}
+        {!recOpen && codeErr && <p className="auth-error">{codeErr}</p>}
       </section>
 
       <section className="p-recovery">
@@ -299,6 +350,13 @@ export default function ProfileScreen({
         type="button"
         className="ghost profile-out"
         onClick={async () => {
+          // Drop the saved run too: on a shared device the next player must
+          // not inherit this session's live run.
+          try {
+            sessionStorage.removeItem("vault_run_v1");
+          } catch {
+            /* ignore */
+          }
           await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
           window.location.reload();
         }}

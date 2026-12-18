@@ -30,16 +30,16 @@ export async function POST(req: Request) {
           await markRunSettled(user.id, nonce.toString()).catch(() => {});
           const prog = await progressFor(player.publicKey).catch(() => null);
           return NextResponse.json({
-            sig: "",
             paid: saved.paid,
-            payout: saved.paid,
-            bonus: 0,
+            payout: saved.paid - saved.bonus,
+            bonus: saved.bonus,
             entryFee: saved.entry_fee,
             cleared: saved.cleared,
             best: prog?.best?.[saved.vault_id] ?? 0,
             runs: prog?.runs ?? 0,
             status: saved.equity > 0 ? "extracted" : "locked",
             equity: saved.equity,
+            sig: saved.sig ?? "",
           });
         }
       }
@@ -56,6 +56,8 @@ export async function POST(req: Request) {
       result.entryFee,
       result.cleared,
       nonce.toString(),
+      result.bonus,
+      result.sig,
     ).catch((e) => console.error("result", e));
     return NextResponse.json(result);
   } catch (e) {

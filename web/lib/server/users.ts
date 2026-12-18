@@ -202,12 +202,14 @@ export async function recordRunResult(
   entryFee: number,
   cleared: boolean,
   nonce?: string,
+  bonus = 0,
+  sig?: string,
 ): Promise<void> {
   await ensureSchema();
   const sql = db();
   await sql`
-    insert into vault_results (user_id, vault_id, equity, paid, entry_fee, cleared, nonce)
-    values (${userId}, ${vaultId}, ${equity}, ${paid}, ${entryFee}, ${cleared}, ${nonce ?? null})
+    insert into vault_results (user_id, vault_id, equity, paid, entry_fee, cleared, nonce, bonus, sig)
+    values (${userId}, ${vaultId}, ${equity}, ${paid}, ${entryFee}, ${cleared}, ${nonce ?? null}, ${bonus}, ${sig ?? null})
   `;
 }
 
@@ -221,6 +223,8 @@ export async function savedRunResult(
   paid: number;
   entry_fee: number;
   cleared: boolean;
+  bonus: number;
+  sig: string | null;
 } | null> {
   const sql = db();
   const rows = await sql<{
@@ -229,8 +233,10 @@ export async function savedRunResult(
     paid: string;
     entry_fee: string;
     cleared: boolean;
+    bonus: string;
+    sig: string | null;
   }[]>`
-    select vault_id, equity, paid, entry_fee, cleared from vault_results
+    select vault_id, equity, paid, entry_fee, cleared, bonus, sig from vault_results
     where user_id = ${userId} and nonce = ${nonce}
     order by id desc limit 1
   `;
@@ -242,6 +248,8 @@ export async function savedRunResult(
     paid: Number(r.paid),
     entry_fee: Number(r.entry_fee),
     cleared: Boolean(r.cleared),
+    bonus: Number(r.bonus ?? 0),
+    sig: r.sig ?? null,
   };
 }
 

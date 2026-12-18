@@ -13,6 +13,7 @@ export const EVENT_NAMES = [
   "practice_finish",
   "email_change",
   "faucet_claim",
+  "recovery_rotate",
   "recover_used",
 ] as const;
 

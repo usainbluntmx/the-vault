@@ -86,6 +86,8 @@ export function ensureSchema(): Promise<void> {
       `;
       await sql`create index if not exists vault_results_daily on vault_results(vault_id, created_at desc)`;
       await sql`alter table vault_results add column if not exists nonce text`;
+      await sql`alter table vault_results add column if not exists bonus bigint not null default 0`;
+      await sql`alter table vault_results add column if not exists sig text`;
       await sql`create index if not exists vault_results_nonce on vault_results(user_id, nonce)`;
       await sql`
         create table if not exists vault_events (

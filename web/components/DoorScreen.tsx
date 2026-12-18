@@ -20,7 +20,7 @@ type Props = {
   lamports?: number;
   onEnter: (custom?: CustomConfig) => void;
   /** Free off-chain practice run against the bot (no SOL, no payout). */
-  onPractice?: () => void;
+  onPractice?: (custom?: CustomConfig) => void;
   onBack: () => void;
   /** start_run + delegate are in flight. */
   busy?: boolean;
@@ -175,7 +175,16 @@ export default function DoorScreen({
         </button>
 
         {onPractice && (
-          <button type="button" className="ghost practice-btn" onClick={onPractice} disabled={busy}>
+          <button
+            type="button"
+            className="ghost practice-btn"
+            onClick={() =>
+              onPractice(
+                isCustom ? { leverage: lev, durationSecs: dur, entryLamports: entry } : undefined,
+              )
+            }
+            disabled={busy}
+          >
             PRACTICE · FREE
           </button>
         )}
