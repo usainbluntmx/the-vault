@@ -251,3 +251,11 @@ Queda abierto / aceptado a propósito:
 - **N4** El reintento de cierre por tiempo tiene backoff (700 ms → 2 s → 5 s) en vez de cada 700 ms para siempre.
 - **N7** La práctica en The Forge usa el leverage y la duración elegidos en la puerta (bot y run con los mismos términos).
 - **Seguridad** `POST /api/auth/recovery` exige la contraseña actual (la UI la pide en un formulario); `/api/analytics` acepta el token solo por header `x-analytics-token`.
+
+### Revisión completa 3 (18 dic 2026, sobre `34dec2d`)
+
+- **N1 (Alto, operación)** La house se fondeó con **+4.5 SOL** desde la autoridad → **4.93 SOL** antes del juicio (cubre ~19 runs de peor caso de The Auditor a 0.25 SOL). No barrer hasta después de la evaluación; `sweep_house` sigue disponible con su piso de 0.351 SOL. El test `e2e-devnet.mts` (Till, extract + clear) volvió a pasar tras el upgrade.
+- **N2 (Medio)** `MAX_PRICE_AGE_SECS` 10 → **3 s** (el oráculo actualiza cada 50–200 ms; a 250×, 10 s valen ±7 % del stake). Programa upgraded (`99rX…U1k1`), tests Rust 9 + 29 y JS 20 en verde.
+- **N4 (Bajo)** Si la confirmación del start se cae, el sweep ahora anota la entrada como gastada: `vault_runs.spent` + `claimRunSpent()` asegura que se cobre exactamente una vez (start `onSent` o barrido).
+- **N5 (Bajo)** El landing menciona el modo invitado ("PLAY AS GUEST OR WITH EMAIL") y el README explica PLAY AS GUEST y la frescura de 3 s.
+- Aceptado / fuera de código: N3 (leaderboard diario por mejor equity: se queda como está), M5 (Turnstile, no hay tiempo), video, VRF/PER, y el piso de la house por run simultánea (se resuelve con el fondeo; el contador `outstanding` queda como mejora de fondo).
