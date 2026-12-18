@@ -22,8 +22,9 @@ export async function GET() {
   try {
     const house = await houseBalance();
     out.house = `${house / 1e9} SOL`;
-    // Below ~1 SOL the house cannot back several worst-case runs in a row.
-    if (house < 1_000_000_000) out.ok = false;
+    // The house sweeps net losses to the faucet and keeps the worst-case
+    // payout reserve (0.251 SOL at Auditor's 0.05 entry × 3×) plus a buffer.
+    if (house < 300_000_000) out.ok = false;
   } catch {
     out.house = "error";
     out.ok = false;
