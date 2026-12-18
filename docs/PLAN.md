@@ -18,7 +18,7 @@ Verificado en devnet y en producción:
 - **Bóvedas:** 5 de campaña + **The Forge** (custom: eliges leverage, entrada y reloj; se desbloquea limpiando The Auditor) + **The Bell** (teaser bloqueado de temporada 2).
 - **Web:** landing, MAP (5 nodos + Forge + candado; entrada en SOL por bóveda), DOOR, RUN (gráfica, reloj, **STAKE en SOL + PnL %**, LONG/SHORT, leverage fijo, EXTRACT), RESULT (PnL %, payout, ledger ENTRY/PAYOUT/NET, proof on-chain), **Perfil**, **Ranks** (leaderboard global por net SOL), **How to play**, **dock** flotante estilo iOS, **Daily Vault** con tablero del día, tarjeta de resultado compartible (PNG: PnL % de toda la ronda + leverage + VAULT CLEARED/EXTRACTED/BANKED; sin montos en SOL, sin precios ni badge de depósito), SFX sintetizados + haptics con mute, PWA instalable (iOS/Android), UI móvil verificada 320→844 px.
 - **Cuentas:** custodiales con email+contraseña, faucet de 0.1 SOL por cuenta + refill cada 24 h si el wallet queda por debajo de la entrada mínima (0.01 SOL), sesión persistente, wallet chip; cuentas legacy descifrables (fallback sha256).
-- **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marca `ok:false` si la house baja de 0.3 SOL, debajo de la reserva de peor caso + buffer), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres con `vault_results`; sweep de runs abandonadas; hardening de extracción (`extract-guard`) y de faucet (límite por IP + tope horas).
+- **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marca `ok:false` si la house baja de 0.4 SOL, debajo de la reserva de peor caso 0.351 SOL + buffer), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres con `vault_results`; sweep de runs abandonadas; hardening de extracción (`extract-guard`) y de faucet (límite por IP + tope horas).
 - **Cuentas y producto:** registro/login custodial, código de recuperación de un solo uso, cambio de correo desde PROFILE, PRACTICE gratis contra un bot off-chain desde cada puerta, analytics propio (`vault_events`, `POST /api/events`, `GET /api/analytics`, `npm run stats`).
 - **Pruebas:** 20 tests JS (`npm test`, paridad motor local ↔ Rust), `tsc --noEmit` y `pnpm build` en verde, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
 
@@ -98,7 +98,7 @@ Off-chain (Postgres): `users` (wallet custodial cifrada, password hash), `sessio
 
 **Payout:** el modelo es *la entrada es el stake*: `equity` se mide en créditos con `bankroll = 1,000` = la entrada, así que el stake en SOL es `entry_fee × equity / bankroll` (equity 1,000 = entrada exacta). Payout = `entry_fee × equity / bankroll`, con tope `payout_cap_bps`; si `Locked`, 0. `cleared` si `run.trades > 0` y `equity × 10000 >= bankroll × clear_bps`.
 
-**Faucet = banco, house = caja:** las entradas entran al `house`, los premios salen de ahí, y la autoridad barre las pérdidas netas al wallet del faucet con `sweep_house(amount)` (`scripts/sweep_house.mts --keep 0.5`), dejando la reserva de peor caso de todas las bóvedas + el buffer.
+**Faucet = banco, house = caja:** las entradas entran al `house`, los premios salen de ahí, y la autoridad barre las pérdidas netas al wallet del faucet con `sweep_house(amount)` (`scripts/sweep_house.mts --keep 0.5`). El programa fija el destino (`FAUCET` en `constants.rs`) y exige dejar la reserva de peor caso program-wide (0.05 SOL × 5× + 2× bonus + rent = 0.351 SOL) + el buffer.
 
 ---
 

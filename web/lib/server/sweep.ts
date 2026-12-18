@@ -28,7 +28,7 @@ export function maybeSweep(user: UserRow): void {
           // already counted as spent when the run started).
           const first = await markRunSettled(user.id, n);
           if (first) {
-            await addRunStats(user.id, res.paid ?? 0, 0);
+            await addRunStats(user.id, res.paid ?? 0, 0, 1);
             if (res.vaultId != null && res.equity != null) {
               await recordRunResult(
                 user.id,
@@ -37,6 +37,7 @@ export function maybeSweep(user: UserRow): void {
                 res.paid ?? 0,
                 res.entryFee ?? 0,
                 Boolean(res.cleared),
+                n,
               ).catch(() => {});
             }
           }

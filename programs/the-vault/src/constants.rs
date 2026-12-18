@@ -17,6 +17,10 @@ pub const MAX_VAULTS: usize = 8;
 /// else creating a vault with a feed they control could mint loot at will.
 pub const ADMIN: Pubkey = pubkey!("Dj9VvhrDUMtumbkiY9dZPZQczmJHAwDvrdLY6kHoUDNS");
 
+/// Faucet wallet: receives the house's net losses (`sweep_house`) and funds
+/// new accounts off-chain. Pinned so a sweep can never be sent elsewhere.
+pub const FAUCET: Pubkey = pubkey!("4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB");
+
 /// Known Pyth Lazer feeds on devnet (SOL, BTC, ETH). A vault may only point at
 /// one of these; a custom feed that the attacker can rewrite is a free mint.
 pub const FEED_SOL: Pubkey = pubkey!("ENYwebBThHzmzwPLAQvCucUTsjyfBSZdD9ViXksS4jPu");

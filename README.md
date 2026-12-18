@@ -219,8 +219,9 @@ Devnet only, test funds, no real money. The faucet secret is NOT the program
 authority key.
 - **Losses accumulate in the house, the faucet is the bank.** Entries go to the
   house PDA, winners are paid from it, and the authority sweeps net losses to
-  the faucet wallet with `sweep_house` (`scripts/sweep_house.mts --keep 0.5`),
-  leaving the worst-case payout reserve of every vault plus the buffer.
+  the faucet wallet with `sweep_house` (`scripts/sweep_house.mts --keep 0.5`).
+  The faucet wallet is pinned in the program (`FAUCET`) and the sweep must
+  leave the program-wide worst-case reserve (0.351 SOL) plus the buffer.
 
 ### PWA
 

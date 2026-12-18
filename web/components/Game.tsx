@@ -539,13 +539,20 @@ export default function Game() {
           return;
         }
         const res = await c.liveResume(view);
-        if (!res) {
-          c.clearRun();
-          return;
-        }
+        if (!res) return;
         await finish(async () => res, vault, view);
       } catch {
-        c.clearRun();
+        // Run already settled (e.g. by the sweep) or the read failed: ask the
+        // settle API — it returns the stored result when the run is gone.
+        try {
+          const res = await c.liveResume(saved);
+          if (res) {
+            c.clearRun();
+            await finish(async () => res, vault, saved);
+          }
+        } catch {
+          // Leave the saved run in place: the server sweep will settle it.
+        }
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -638,7 +645,8 @@ export default function Game() {
         onExtract={extract}
         onExpire={expire}
         onExit={() => {
-          rc().then((c) => c.clearRun());
+          // Keep the saved nonce: the run is still live on chain and the sweep
+          // (or a reload) can still settle it. The stake dialog already warned.
           setScreen({ kind: "map" });
         }}
         pending={pending === "enter" ? null : pending}

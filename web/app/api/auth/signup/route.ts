@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createSession, createUser, isEmail, recordFaucet } from "@/lib/server/users";
 import { setSessionCookie } from "@/lib/server/session";
 import { ChainError, faucetFunding } from "@/lib/server/chain";
-import { MAX_PASSWORD, clientIp, faucetGlobalBudget, rateLimit } from "@/lib/server/guard";
+import { MAX_PASSWORD, clientIp, faucetBudgetAvailable, faucetBudgetRefund, faucetBudgetTake, rateLimit } from "@/lib/server/guard";
 
 const FAUCET_LAMPORTS = Number(process.env.FAUCET_LAMPORTS ?? 100_000_000); // 0.1 SOL
 
@@ -36,11 +36,17 @@ export async function POST(req: Request) {
     let faucetSig: string | null = null;
     let faucetErr: string | null = null;
     try {
-      if (!faucetGlobalBudget()) {
+      if (!faucetBudgetAvailable()) {
         faucetErr = "faucet_busy";
       } else {
-        faucetSig = await faucetFunding(keypair.publicKey, FAUCET_LAMPORTS);
-        await recordFaucet(user.id, faucetSig, FAUCET_LAMPORTS);
+        faucetBudgetTake();
+        try {
+          faucetSig = await faucetFunding(keypair.publicKey, FAUCET_LAMPORTS);
+          await recordFaucet(user.id, faucetSig, FAUCET_LAMPORTS);
+        } catch (e) {
+          faucetBudgetRefund();
+          throw e;
+        }
       }
     } catch (e) {
       faucetErr = e instanceof ChainError ? e.code : "faucet_failed";

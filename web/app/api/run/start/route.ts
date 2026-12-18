@@ -76,13 +76,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "low_balance" }, { status: 400 });
     }
 
-    const result = await startRun({ player, vaultId, sessionPubkey, custom });
-    await recordRunStart(user.id, result.nonce).catch((e) => console.error("run record", e));
-    // The entry is booked as spent when it is really paid on chain, so an
-    // abandoned losing run still counts on the leaderboard (A4).
-    await addRunStats(user.id, 0, custom ? custom.entryLamports : vault.entryLamports).catch((e) =>
-      console.error("stats", e),
-    );
+    const entryLamports = custom ? custom.entryLamports : vault.entryLamports;
+    const result = await startRun({
+      player,
+      vaultId,
+      sessionPubkey,
+      custom,
+      // Both hooks fire around the tx itself, so a delegation timeout leaves
+      // the run registered (sweepable) and the entry booked as spent.
+      onPrepared: async (n) => {
+        await recordRunStart(user.id, n.toString()).catch((e) => console.error("run record", e));
+      },
+      onSent: async () => {
+        await addRunStats(user.id, 0, entryLamports).catch((e) => console.error("stats", e));
+      },
+    });
     return NextResponse.json({ ...result, feed: vault.asset });
   } catch (e) {
     if (e instanceof ChainError) {

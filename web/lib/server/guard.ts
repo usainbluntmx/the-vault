@@ -28,10 +28,36 @@ export function clientIp(req: Request): string {
   return req.headers.get("x-real-ip")?.trim() || "local";
 }
 
-/** Global hourly faucet budget (covers signup + retry, across all IPs). */
-export function faucetGlobalBudget(): boolean {
+const FAUCET_BUDGET_KEY = "faucet:global";
+
+/** Global hourly faucet budget (covers signup + retry + refills, across all IPs). */
+export function faucetBudgetAvailable(): boolean {
   const max = Number(process.env.FAUCET_MAX_PER_HOUR ?? 20);
-  return rateLimit("faucet:global", max, 60 * 60_000);
+  return rateLimitPeek(FAUCET_BUDGET_KEY, max, 60 * 60_000);
+}
+
+/** Consume one unit of the budget: call only when a send is actually going out. */
+export function faucetBudgetTake(): void {
+  rateLimit(FAUCET_BUDGET_KEY, Number.MAX_SAFE_INTEGER, 60 * 60_000);
+}
+
+/** Give the unit back when the send failed. */
+export function faucetBudgetRefund(): void {
+  rateLimitRefund(FAUCET_BUDGET_KEY);
+}
+
+/** True when `key` is under `max` in the window; does NOT record a hit. */
+export function rateLimitPeek(key: string, max: number, windowMs: number): boolean {
+  const now = Date.now();
+  const hits = (BUCKETS.get(key) ?? []).filter((t) => now - t < windowMs);
+  BUCKETS.set(key, hits);
+  return hits.length < max;
+}
+
+/** Drop the most recent hit for `key` (undo an attempt that never happened). */
+export function rateLimitRefund(key: string): void {
+  const hits = BUCKETS.get(key);
+  if (hits && hits.length > 0) hits.pop();
 }
 
 const BUCKETS = new Map<string, number[]>();

@@ -182,13 +182,15 @@ export async function markRunSettled(userId: number, nonce: string): Promise<boo
 }
 
 /** Running totals shown on the map: gross SOL paid out and entries spent. */
+/** `runsDelta` is 1 only when the run actually settled (not when it started). */
 export async function addRunStats(
   userId: number,
   bankedLamports: number,
   spentLamports: number,
+  runsDelta: 0 | 1 = 0,
 ): Promise<void> {
   const sql = db();
-  await sql`update vault_users set banked = banked + ${bankedLamports}, spent = spent + ${spentLamports}, runs = runs + 1 where id = ${userId}`;
+  await sql`update vault_users set banked = banked + ${bankedLamports}, spent = spent + ${spentLamports}, runs = runs + ${runsDelta} where id = ${userId}`;
 }
 
 /** One settled run: feeds the daily leaderboard (best multiplier of the day). */
@@ -199,13 +201,48 @@ export async function recordRunResult(
   paid: number,
   entryFee: number,
   cleared: boolean,
+  nonce?: string,
 ): Promise<void> {
   await ensureSchema();
   const sql = db();
   await sql`
-    insert into vault_results (user_id, vault_id, equity, paid, entry_fee, cleared)
-    values (${userId}, ${vaultId}, ${equity}, ${paid}, ${entryFee}, ${cleared})
+    insert into vault_results (user_id, vault_id, equity, paid, entry_fee, cleared, nonce)
+    values (${userId}, ${vaultId}, ${equity}, ${paid}, ${entryFee}, ${cleared}, ${nonce ?? null})
   `;
+}
+
+/** Stored result of a run already settled (e.g. by the sweep) — lets the client show it. */
+export async function savedRunResult(
+  userId: number,
+  nonce: string,
+): Promise<{
+  vault_id: number;
+  equity: number;
+  paid: number;
+  entry_fee: number;
+  cleared: boolean;
+} | null> {
+  const sql = db();
+  const rows = await sql<{
+    vault_id: number;
+    equity: string;
+    paid: string;
+    entry_fee: string;
+    cleared: boolean;
+  }[]>`
+    select vault_id, equity, paid, entry_fee, cleared from vault_results
+    where user_id = ${userId} and nonce = ${nonce}
+    order by id desc limit 1
+  `;
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    vault_id: Number(r.vault_id),
+    equity: Number(r.equity),
+    paid: Number(r.paid),
+    entry_fee: Number(r.entry_fee),
+    cleared: Boolean(r.cleared),
+  };
 }
 
 export type DailyRow = {

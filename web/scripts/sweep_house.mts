@@ -8,7 +8,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { AnchorProvider, BN, Program, Wallet, web3 } from "@anchor-lang/core";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram } from "@solana/web3.js";
-import { VAULTS } from "../lib/vaults.ts";
 
 const arg = (name: string, fallback: string) =>
   process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback;
@@ -21,8 +20,6 @@ const IDL = JSON.parse(
 );
 const PROGRAM_ID = new PublicKey(IDL.address);
 const housePda = () => PublicKey.findProgramAddressSync([Buffer.from("house")], PROGRAM_ID)[0];
-const vaultPda = (id: number) =>
-  PublicKey.findProgramAddressSync([Buffer.from("vault"), Buffer.from([id])], PROGRAM_ID)[0];
 
 function authority(): Keypair {
   return Keypair.fromSecretKey(
@@ -43,10 +40,12 @@ function faucetPubkey(): PublicKey {
 }
 
 const RENT = 890_880;
-/** Worst-case lamports the house needs for one run of `v` (cap + bonus + rent). */
-function reserveOf(v: (typeof VAULTS)[number]): number {
-  return Math.floor((v.entryLamports * v.capBps) / 10_000) + v.entryLamports * 2 + RENT;
-}
+/**
+ * Program-wide worst-case reserve: the largest accepted entry (0.05 SOL) at
+ * the highest payout cap (500%) + first-clear bonus (2× entry) + rent.
+ * Mirrors `sweep_house` in the program.
+ */
+const FLOOR = Math.floor((50_000_000 * 50_000) / 10_000) + 50_000_000 * 2 + RENT;
 
 const wallet = authority();
 const connection = new Connection(RPC, "confirmed");
@@ -54,7 +53,7 @@ const program = new Program(IDL, new AnchorProvider(connection, new Wallet(walle
 
 const house = housePda();
 const faucet = arg("--to", "") ? new PublicKey(arg("--to", "")) : faucetPubkey();
-const floor = Math.max(...VAULTS.filter((v) => !v.locked).map(reserveOf));
+const floor = FLOOR;
 const keep = Math.max(floor, Math.floor(KEEP_SOL * LAMPORTS_PER_SOL));
 const before = await connection.getBalance(house);
 const amount = before - keep;
@@ -69,13 +68,10 @@ if (amount <= 0) {
   process.exit(0);
 }
 
-// Any vault works as the reserve reference; The Auditor is the most expensive.
-const ref = VAULTS.find((v) => v.id === 4)!;
 const tx = await program.methods
   .sweepHouse(new BN(amount))
   .accounts({
     authority: wallet.publicKey,
-    vault: vaultPda(ref.id),
     house,
     faucet,
     systemProgram: SystemProgram.programId,

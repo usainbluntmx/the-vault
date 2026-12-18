@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/session";
-import { ChainError, settleRun, userKeypair } from "@/lib/server/chain";
-import { addRunStats, markRunSettled, recordRunResult } from "@/lib/server/users";
+import { ChainError, progressFor, settleRun, userKeypair } from "@/lib/server/chain";
+import { addRunStats, markRunSettled, recordRunResult, savedRunResult } from "@/lib/server/users";
 import { parseNonce, rateLimit } from "@/lib/server/guard";
 
 export const dynamic = "force-dynamic";
@@ -18,10 +18,36 @@ export async function POST(req: Request) {
     const nonce = parseNonce(body?.nonce);
     if (nonce === null) return NextResponse.json({ error: "bad_request" }, { status: 400 });
     const player = userKeypair(user.secret_enc);
-    const result = await settleRun(player, nonce);
+    let result;
+    try {
+      result = await settleRun(player, nonce);
+    } catch (e) {
+      // The abandoned-run sweep can settle first. The chain has nothing left
+      // to do, but the player still deserves to see what was paid.
+      if (e instanceof ChainError && e.code === "already_settled") {
+        const saved = await savedRunResult(user.id, nonce.toString()).catch(() => null);
+        if (saved) {
+          await markRunSettled(user.id, nonce.toString()).catch(() => {});
+          const prog = await progressFor(player.publicKey).catch(() => null);
+          return NextResponse.json({
+            sig: "",
+            paid: saved.paid,
+            payout: saved.paid,
+            bonus: 0,
+            entryFee: saved.entry_fee,
+            cleared: saved.cleared,
+            best: prog?.best?.[saved.vault_id] ?? 0,
+            runs: prog?.runs ?? 0,
+            status: saved.equity > 0 ? "extracted" : "locked",
+            equity: saved.equity,
+          });
+        }
+      }
+      throw e;
+    }
     await markRunSettled(user.id, nonce.toString()).catch(() => {});
     // Entry was already booked as spent at start; only the payout is new.
-    await addRunStats(user.id, result.paid, 0).catch((e) => console.error("stats", e));
+    await addRunStats(user.id, result.paid, 0, 1).catch((e) => console.error("stats", e));
     await recordRunResult(
       user.id,
       result.vaultId,
@@ -29,6 +55,7 @@ export async function POST(req: Request) {
       result.paid,
       result.entryFee,
       result.cleared,
+      nonce.toString(),
     ).catch((e) => console.error("result", e));
     return NextResponse.json(result);
   } catch (e) {

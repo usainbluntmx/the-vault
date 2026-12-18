@@ -3,7 +3,13 @@ import { PublicKey } from "@solana/web3.js";
 import { claimFaucet, recordFaucet, releaseFaucet } from "@/lib/server/users";
 import { currentUser } from "@/lib/server/session";
 import { ChainError, faucetFunding } from "@/lib/server/chain";
-import { clientIp, faucetGlobalBudget, rateLimit } from "@/lib/server/guard";
+import {
+  clientIp,
+  faucetBudgetAvailable,
+  faucetBudgetRefund,
+  faucetBudgetTake,
+  rateLimit,
+} from "@/lib/server/guard";
 import { baseConnection } from "@/lib/program";
 
 const FAUCET_LAMPORTS = Number(process.env.FAUCET_LAMPORTS ?? 100_000_000); // 0.1 SOL
@@ -42,7 +48,7 @@ export async function POST(req: Request) {
     if (!rateLimit(`faucet:${clientIp(req)}`, 6, 10 * 60_000)) {
       return NextResponse.json({ error: "too_many" }, { status: 429 });
     }
-    if (!faucetGlobalBudget()) {
+    if (!faucetBudgetAvailable()) {
       return NextResponse.json({ error: "faucet_low" }, { status: 503 });
     }
     if (!(await claimFaucet(user.id, reclaimBefore))) {
@@ -51,11 +57,15 @@ export async function POST(req: Request) {
         { status: 409 },
       );
     }
+    // The hourly budget only counts a real send: reserve it after the claim
+    // and give it back if the transfer fails.
+    faucetBudgetTake();
     try {
       const sig = await faucetFunding(new PublicKey(user.wallet), FAUCET_LAMPORTS);
       await recordFaucet(user.id, sig, FAUCET_LAMPORTS);
       return NextResponse.json({ sig });
     } catch (e) {
+      faucetBudgetRefund();
       await releaseFaucet(user.id).catch(() => {});
       throw e;
     }

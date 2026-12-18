@@ -128,6 +128,10 @@ export async function startRun(opts: {
   vaultId: number;
   sessionPubkey: PublicKey;
   custom?: { leverage: number; durationSecs: number; entryLamports: number };
+  /** The nonce is known before sending: record it so the sweep can find the run. */
+  onPrepared?: (nonce: bigint) => Promise<void> | void;
+  /** The start tx is confirmed on base (delegation may still be pending). */
+  onSent?: (nonce: bigint, sig: string) => Promise<void> | void;
 }): Promise<{ nonce: string; run: string; erUrl: string; sigStart: string; sigDelegate: string }> {
   const { player, vaultId, sessionPubkey, custom } = opts;
   const connection = baseConnection();
@@ -153,6 +157,9 @@ export async function startRun(opts: {
     run = runPda(player.publicKey, nonce);
   }
   const nonceBn = new anchor.BN(nonce.toString());
+  // Register the run before the tx leaves, not after the delegation timer:
+  // a confirmed start whose delegation times out must still be sweepable.
+  await opts.onPrepared?.(nonce);
 
   // start_run + delegate_run in ONE transaction: if delegation failed after a
   // confirmed start, the Open run would be stranded on base (settle rejects
@@ -206,6 +213,9 @@ export async function startRun(opts: {
     transaction: async () => new Transaction().add(startIx, delegateIx),
   });
   const sigDelegate = sigStart;
+  // The entry is really paid once the start tx confirmed: book it now, even
+  // if the delegation poll below times out.
+  await opts.onSent?.(nonce, sigStart);
 
   const deadline = Date.now() + 45_000;
   while (Date.now() < deadline) {
@@ -461,45 +471,55 @@ export async function rescueRun(
 }> {
   const run = runPda(player.publicKey, nonce);
   const st = await getDelegationStatus(run).catch(() => null);
-  if (st?.isDelegated && st.fqdn) {
+  // The router is the only source of truth on delegation. Unknown state is
+  // never treated as "gone": it is retried on the next sweep.
+  if (!st) return { status: "active" };
+  if (st.isDelegated) {
+    if (!st.fqdn) return { status: "active" };
     const er = new Connection(normaliseFqdn(st.fqdn), "confirmed");
     const prog = readProgram(er);
     const acc: any = await prog.account.run.fetch(run).catch(() => null);
-    if (acc) {
-      const status = Object.keys(acc.status)[0];
-      if (status === "open") {
-        const now = Math.floor(Date.now() / 1000);
-        if (now < Number(acc.deadline)) return { status: "active" };
-        await send(
-          er,
-          player,
-          prog.methods.lockdown(new anchor.BN(nonce.toString())).accounts({
-            payer: player.publicKey,
-            run,
-          }),
-          [],
-          true,
-        );
-      }
+    // ER unreachable or the account is not visible there yet: leave it alone.
+    if (!acc) return { status: "active" };
+    const status = Object.keys(acc.status)[0];
+    if (status === "open") {
+      const now = Math.floor(Date.now() / 1000);
+      if (now < Number(acc.deadline)) return { status: "active" };
       await send(
         er,
         player,
-        prog.methods.commitRun(new anchor.BN(nonce.toString())).accounts({
+        prog.methods.lockdown(new anchor.BN(nonce.toString())).accounts({
           payer: player.publicKey,
           run,
-          magicProgram: MAGIC_PROGRAM_ID,
-          magicContext: MAGIC_CONTEXT_ID,
         }),
         [],
         true,
-      ).catch(() => null);
-      await waitUndelegated(player.publicKey, nonce, 30_000).catch(() => null);
+      );
     }
+    await send(
+      er,
+      player,
+      prog.methods.commitRun(new anchor.BN(nonce.toString())).accounts({
+        payer: player.publicKey,
+        run,
+        magicProgram: MAGIC_PROGRAM_ID,
+        magicContext: MAGIC_CONTEXT_ID,
+      }),
+      [],
+      true,
+    ).catch(() => null);
+    await waitUndelegated(player.publicKey, nonce, 30_000).catch(() => null);
+    // commit_run sent is not enough: wait for the router to confirm the run
+    // is back on base; otherwise retry on the next sweep.
+    const after = await getDelegationStatus(run).catch(() => null);
+    if (!after || after.isDelegated) return { status: "active" };
   }
   const info = await baseConnection()
     .getAccountInfo(run)
     .catch(() => null);
-  if (!info || !info.owner.equals(PROGRAM_ID)) return { status: "gone" };
+  if (!info) return { status: "gone" };
+  // Still parked on the delegation program: the undelegation has not closed.
+  if (!info.owner.equals(PROGRAM_ID)) return { status: "active" };
   try {
     const result = await settleRun(player, nonce);
     return {

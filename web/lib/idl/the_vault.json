@@ -969,8 +969,9 @@
       "name": "sweep_house",
       "docs": [
         "ADMIN. Move the house's accumulated net losses to the faucet. The house",
-        "stays above the worst-case reserve of `vault` so any run can still be",
-        "paid out right after the sweep."
+        "stays above the program-wide worst-case reserve (largest accepted entry",
+        "at the highest payout cap + first-clear bonus + rent) so any run can",
+        "still be paid out right after the sweep, regardless of the vault."
       ],
       "discriminator": [
         76,
@@ -985,16 +986,7 @@
       "accounts": [
         {
           "name": "authority",
-          "signer": true,
-          "relations": [
-            "vault"
-          ]
-        },
-        {
-          "name": "vault",
-          "docs": [
-            "Any vault owned by the authority; sets the reserve the house must keep."
-          ]
+          "signer": true
         },
         {
           "name": "house",

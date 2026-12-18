@@ -691,10 +691,11 @@ pub mod the_vault {
     }
 
     /// ADMIN. Move the house's accumulated net losses to the faucet. The house
-    /// stays above the worst-case reserve of `vault` so any run can still be
-    /// paid out right after the sweep.
+    /// stays above the program-wide worst-case reserve (largest accepted entry
+    /// at the highest payout cap + first-clear bonus + rent) so any run can
+    /// still be paid out right after the sweep, regardless of the vault.
     pub fn sweep_house(ctx: Context<SweepHouse>, amount: u64) -> Result<()> {
-        let floor = house_reserve(ctx.accounts.vault.entry_fee, ctx.accounts.vault.payout_cap_bps)?;
+        let floor = house_reserve(CUSTOM_MAX_ENTRY, MAX_PAYOUT_CAP_BPS)?;
         let house = ctx.accounts.house.to_account_info();
         require!(amount > 0, VaultError::InvalidParam);
         require!(
@@ -765,15 +766,13 @@ pub struct UpdateVault<'info> {
 
 #[derive(Accounts)]
 pub struct SweepHouse<'info> {
+    #[account(constraint = authority.key() == ADMIN @ VaultError::InvalidParam)]
     pub authority: Signer<'info>,
-    /// Any vault owned by the authority; sets the reserve the house must keep.
-    #[account(has_one = authority)]
-    pub vault: Box<Account<'info, VaultConfig>>,
     /// CHECK: house PDA that holds entries and pays winners
     #[account(mut, seeds = [HOUSE_SEED], bump)]
     pub house: UncheckedAccount<'info>,
-    /// CHECK: faucet wallet; only receives lamports
-    #[account(mut)]
+    /// CHECK: the fixed faucet wallet; only receives lamports
+    #[account(mut, constraint = faucet.key() == FAUCET @ VaultError::InvalidParam)]
     pub faucet: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
