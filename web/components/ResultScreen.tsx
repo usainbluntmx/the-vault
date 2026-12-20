@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { shareRunCard } from "@/lib/sharecard";
+import { assetPair, shareRunCard } from "@/lib/sharecard";
 import { track } from "@/lib/analytics";
 import { formatPnl, formatSolExact, outcomeOf, pnlOfEquity, type Run } from "@/lib/game";
 import type { Vault } from "@/lib/vaults";
@@ -55,6 +55,8 @@ export default function ResultScreen({
   const net = paidSol - entrySol;
   const pnl = pnlOfEquity(outcome.equity);
   const levLabel = leverage && leverage > 0 ? `${leverage}× ${sideUsed === -1 ? "SHORT" : "LONG"}` : "";
+  /** Asset pair traded (e.g. "BTC / USD"): shown on screen and on the share card. */
+  const asset = assetPair(vault.asset);
   const [shareState, setShareState] = useState<"idle" | "busy" | "shared" | "saved" | "error">(
     "idle",
   );
@@ -66,6 +68,7 @@ export default function ResultScreen({
     const res = await shareRunCard({
       vaultName: vault.name,
       vaultNum: String(vault.id + 1).padStart(2, "0"),
+      asset: asset || undefined,
       extracted,
       reason: REASON[outcome.reason] ?? "BANKED",
       pnl,
@@ -95,6 +98,7 @@ export default function ResultScreen({
       <p className="reason">
         {REASON[outcome.reason] ?? ""}
         {levLabel ? ` · ${levLabel}` : ""}
+        {asset ? ` · ${asset}` : ""}
       </p>
 
       {cleared && <div className="badge">VAULT CLEARED</div>}
