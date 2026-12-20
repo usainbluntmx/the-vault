@@ -181,6 +181,48 @@ node scripts/e2e-devnet.mts --lockdown         # clock runs out: payout 0
 RUN=<run> NONCE=<u64> node scripts/rescue-run.mts   # lockdown + commit + settle a stuck run
 ```
 
+## Tests
+
+```bash
+cd web
+npm test                 # 53 Node unit tests + 14 component tests (vitest + jsdom)
+npm run test:unit        # Node only: engine parity, extract guard, bot, TEE/PER, routing, wallet, errors
+npm run test:ui          # vitest only: wallet connect UI, Profile/Door/RunScreen rules, ErrorBoundary
+RUN_DEVNET_E2E=1 npm run test:devnet   # real ER + Private ER runs on devnet (~0.04 SOL from E2E_WALLET)
+cd .. && cargo test      # 9 unit + 36 LiteSVM (PER rent prefund + init_permission guards)
+```
+
+What the ER / Private ER suites cover:
+
+- `lib/__tests__/tee.test.ts` — TEE endpoint detection, the `getAuthToken` challenge
+  flow against a local stub (signature verified by the stub, token cached per
+  wallet+endpoint, refreshed near expiry, failures not cached), `permissionPda`,
+  and the TEE validator / permission program / ephemeral vault addresses.
+- `lib/__tests__/erRouting.test.ts` — Magic Router `getDelegationStatus`: public
+  fqdn passes through, not-delegated, and `unknown ER node: MTEW…` maps to the
+  TEE endpoint (any other validator error still throws).
+- `lib/__tests__/walletAuth.test.ts` + `wallet.test.ts` — ed25519 challenge
+  verification (tampered text, wrong wallet, malformed signatures) and the
+  injected wallet bridge (Phantom/Solflare priority, `hasWallet`).
+- `lib/__tests__/errors.test.ts`, `errors-handlers.test.ts`, `errorIntake.test.ts` —
+  client error payload, per-page cap, window handlers, server sanitisation.
+- `tests/components/*.test.tsx` (vitest + jsdom) — AuthScreen wallet connect
+  (challenge → wallet signature → session, rejection paths), Profile
+  non-custodial vs custodial sections, The Fog door private label, hidden-loot
+  HUD (`???` while a position is open), error boundary reporting.
+- `tests/devnet/er.test.mts` — public ER on The Till: start+delegate in one tx,
+  delegation invariant (the account is owned by the Delegation Program on base
+  while it lives on the rollup), open/close/extract on the ER, commit, base
+  settle paying exactly the formula.
+- `tests/devnet/per.test.mts` — The Fog on the TEE: delegation resolves to
+  `devnet-tee`, `init_permission` creates a private permission (byte 34 = 1,
+  owned by the permission program, absent on base), the session reads the run,
+  a stranger or a tokenless call gets nothing, and settle pays the formula.
+- `programs/the-vault/tests/flow.rs` — private runs prefund exactly
+  `rent(EphemeralPermission::size_of(3))` on top of their rent (also for custom
+  runs), public runs do not; `init_permission` rejects public runs, foreign
+  signers and a wrong permission PDA.
+
 ## Web
 
 ```bash

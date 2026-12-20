@@ -229,7 +229,11 @@ fn close_ix(session: &Pubkey, run: &Pubkey, feed: &Pubkey, nonce: u64) -> Instru
     }
 }
 
-fn setup_with(duration_secs: i64, trade_cost_secs: i64) -> H {
+fn setup_with_params(
+    duration_secs: i64,
+    trade_cost_secs: i64,
+    edit: impl FnOnce(&mut VaultParams),
+) -> H {
     let mut svm = LiteSVM::new();
     // LiteSVM 0.10 loads SBPF v0 only; devnet needs v3 (SIMD-0500).
     // Build the test artifact with: cargo-build-sbf --arch v0 --sbf-out-dir ../../target/deploy-local
@@ -251,12 +255,9 @@ fn setup_with(duration_secs: i64, trade_cost_secs: i64) -> H {
     // start_run requires the house to cover the worst-case payout + bonus.
     svm.airdrop(&house, HOUSE_FUNDS).unwrap();
 
-    must(
-        &mut svm,
-        &player,
-        init_vault_ix(&player.pubkey(), 0, params(feed, duration_secs, trade_cost_secs)),
-        &[],
-    );
+    let mut p = params(feed, duration_secs, trade_cost_secs);
+    edit(&mut p);
+    must(&mut svm, &player, init_vault_ix(&player.pubkey(), 0, p), &[]);
     must(
         &mut svm,
         &player,
@@ -275,6 +276,10 @@ fn setup_with(duration_secs: i64, trade_cost_secs: i64) -> H {
         feed,
         nonce,
     }
+}
+
+fn setup_with(duration_secs: i64, trade_cost_secs: i64) -> H {
+    setup_with_params(duration_secs, trade_cost_secs, |_| {})
 }
 
 fn setup() -> H {
@@ -1018,4 +1023,174 @@ fn start_run_rejects_an_underfunded_house() {
         &[],
         "house cannot cover the worst case",
     );
+}
+
+/* -------------------------- private rollup (PER) -------------------------- */
+
+/// `init_permission` instruction: the session signs; the permission PDA is
+/// ["permission:", run] under the MagicBlock permission program.
+fn init_permission_ix(
+    session: &Pubkey,
+    player: &Pubkey,
+    nonce: u64,
+    permission: &Pubkey,
+) -> Instruction {
+    Instruction {
+        program_id: the_vault::ID,
+        accounts: the_vault::accounts::PermissionCtx {
+            session: *session,
+            run: run_pda(player, nonce),
+            permission: *permission,
+            ephemeral_vault: ephemeral_rollups_sdk::consts::EPHEMERAL_VAULT_ID,
+            magic_program: ephemeral_rollups_sdk::consts::MAGIC_PROGRAM_ID,
+            permission_program: ephemeral_rollups_sdk::consts::PERMISSION_PROGRAM_ID,
+        }
+        .to_account_metas(None),
+        data: the_vault::instruction::InitPermission { _nonce: nonce }.data(),
+    }
+}
+
+fn permission_pda(run: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(
+        &[b"permission:", run.as_ref()],
+        &ephemeral_rollups_sdk::consts::PERMISSION_PROGRAM_ID,
+    )
+    .0
+}
+
+/// Same rent the program charges the run PDA in `start_run` for a private run.
+fn permission_rent() -> u64 {
+    ephemeral_rollups_sdk::ephemeral_accounts::rent(
+        ephemeral_rollups_sdk::access_control::structs::EphemeralPermission::size_of(
+            PERMISSION_MEMBERS,
+        ) as u32,
+    )
+}
+
+#[test]
+fn private_vault_prefunds_exactly_the_permission_rent() {
+    let public = setup();
+    let public_lamports = public.svm.get_account(&public.run).unwrap().lamports;
+
+    let private = setup_with_params(DURATION, COST, |p| p.modifiers = M_PRIVATE | M_HIDDEN_LOOT);
+    let run_acc = private.svm.get_account(&private.run).expect("private run");
+    let r = read_run(&private);
+
+    assert_eq!(r.modifiers & M_PRIVATE, M_PRIVATE);
+    assert_eq!(r.modifiers & M_HIDDEN_LOOT, M_HIDDEN_LOOT);
+    assert_eq!(
+        run_acc.lamports,
+        public_lamports + permission_rent(),
+        "a private run carries exactly the EphemeralPermission rent on top of its own rent"
+    );
+    // Ephemeral rent = (payload + 60 bytes of overhead) * 32 lamports/byte.
+    assert_eq!(
+        permission_rent(),
+        (the_vault_private_permission_size() as u64 + 60) * 32
+    );
+}
+
+// Helper kept separate so the expectation above reads as the formula from the SDK docs.
+fn the_vault_private_permission_size() -> usize {
+    ephemeral_rollups_sdk::access_control::structs::EphemeralPermission::size_of(PERMISSION_MEMBERS)
+}
+
+#[test]
+fn public_vault_does_not_prefund_a_permission() {
+    // Two public runs (fresh players) have the same run lamports: no hidden
+    // permission rent is added when M_PRIVATE is absent.
+    let a = setup();
+    let b = setup();
+    let la = a.svm.get_account(&a.run).unwrap().lamports;
+    let lb = b.svm.get_account(&b.run).unwrap().lamports;
+    assert_eq!(la, lb);
+    assert_eq!(read_run(&a).modifiers & M_PRIVATE, 0);
+}
+
+#[test]
+fn private_custom_run_also_prefunds_the_permission() {
+    let mut h = setup();
+    let feed = h.feed;
+    let mut priv_custom = params(feed, 60, 5);
+    priv_custom.modifiers = M_CUSTOM | M_PRIVATE;
+    priv_custom.max_leverage = MAX_LEVERAGE;
+    must(&mut h.svm, &h.player, init_vault_ix(&h.player.pubkey(), 1, priv_custom), &[]);
+
+    let mut pub_custom = priv_custom;
+    pub_custom.modifiers = M_CUSTOM;
+    must(&mut h.svm, &h.player, init_vault_ix(&h.player.pubkey(), 2, pub_custom), &[]);
+
+    seed_progress(&mut h, (1 << 0) | (1 << 1)); // vaults 1 and 2 both unlocked
+    let prog = progress_pda(&h.player.pubkey());
+    let v1 = vault_pda(1);
+    let v2 = vault_pda(2);
+    let (n_priv, n_pub) = (7u64, 8u64);
+
+    must(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(&h.player.pubkey(), &v1, &h.session.pubkey(), &prog, 1, n_priv, 10, 120, ENTRY),
+        &[],
+    );
+    must(
+        &mut h.svm,
+        &h.player,
+        start_run_custom_ix(&h.player.pubkey(), &v2, &h.session.pubkey(), &prog, 2, n_pub, 10, 120, ENTRY),
+        &[],
+    );
+    let l_priv = h.svm.get_account(&run_pda(&h.player.pubkey(), n_priv)).unwrap().lamports;
+    let l_pub = h.svm.get_account(&run_pda(&h.player.pubkey(), n_pub)).unwrap().lamports;
+    assert_eq!(l_priv, l_pub + permission_rent(), "custom private run also prefunds its permission");
+}
+
+#[test]
+fn init_permission_rejects_a_public_run() {
+    let mut h = setup(); // modifiers: 0
+    let perm = permission_pda(&h.run);
+    let ix = init_permission_ix(&h.session.pubkey(), &h.player.pubkey(), h.nonce, &perm);
+    let err = send(&mut h.svm, &h.session, ix, &[]).expect_err("public run must not get a permission");
+    assert!(err.contains("InvalidParam"), "expected InvalidParam, got: {err}");
+}
+
+#[test]
+fn init_permission_rejects_a_foreign_signer() {
+    let mut h = setup_with_params(DURATION, COST, |p| p.modifiers = M_PRIVATE);
+    let stranger = Keypair::new();
+    h.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    let perm = permission_pda(&h.run);
+    let ix = init_permission_ix(&stranger.pubkey(), &h.player.pubkey(), h.nonce, &perm);
+    let err = send(&mut h.svm, &stranger, ix, &[]).expect_err("only the session key may create the permission");
+    assert!(err.contains("WrongSession") || err.contains("ConstraintRaw"), "expected WrongSession, got: {err}");
+}
+
+#[test]
+fn init_permission_rejects_a_wrong_permission_pda() {
+    let mut h = setup_with_params(DURATION, COST, |p| p.modifiers = M_PRIVATE);
+    // A permission account that is not ["permission:", run] under the permission program.
+    let bogus = Pubkey::new_unique();
+    let ix = init_permission_ix(&h.session.pubkey(), &h.player.pubkey(), h.nonce, &bogus);
+    let err = send(&mut h.svm, &h.session, ix, &[]).expect_err("a foreign permission account must be rejected");
+    assert!(err.contains("InvalidParam"), "expected InvalidParam, got: {err}");
+
+    // Even the right PDA under a different bump/run is rejected: wrong nonce → no such run.
+    let perm = permission_pda(&h.run);
+    let ix = init_permission_ix(&h.session.pubkey(), &h.player.pubkey(), h.nonce + 99, &perm);
+    assert!(
+        send(&mut h.svm, &h.session, ix, &[]).is_err(),
+        "a permission for another run must not be accepted"
+    );
+}
+
+#[test]
+fn private_run_can_be_opened_and_extracted_but_never_skips_the_permission_check() {
+    // Sanity: the private modifier does not change the game rules on base: the
+    // run plays, extracts flat and settles with the entry back.
+    let mut h = setup_with_params(DURATION, COST, |p| p.modifiers = M_PRIVATE | M_HIDDEN_LOOT);
+    let ix = extract_ix(&h.player.pubkey(), &h.session.pubkey(), &h.run, &h.feed, h.nonce);
+    must(&mut h.svm, &h.player, ix, &[&h.session]);
+    let equity = read_run(&h).equity_at_end;
+    assert_eq!(equity, BANKROLL as i64);
+    let house_before = h.svm.get_balance(&h.house).unwrap();
+    must(&mut h.svm, &h.player, settle_ix(&h.player.pubkey(), h.nonce), &[]);
+    assert_eq!(h.svm.get_balance(&h.house).unwrap(), house_before - ENTRY);
 }

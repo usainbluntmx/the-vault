@@ -1,8 +1,10 @@
 import * as anchor from "@anchor-lang/core";
 import { Connection, PublicKey, Transaction } from "@solana/web3.js";
 import idlJson from "./idl/the_vault.json";
-import { TEE_ENDPOINT, TEE_VALIDATOR } from "./tee";
+import { normaliseFqdn, parseDelegationResponse, type DelegationStatus, type RouterResponse } from "./erRouting";
 export { clearsVault, payoutLamports } from "./settle-math";
+export { normaliseFqdn } from "./erRouting";
+export type { DelegationStatus } from "./erRouting";
 
 /**
  * Wiring primitives for THE VAULT. Nothing here signs or sends by itself: the
@@ -111,12 +113,6 @@ export function programAt(connection: Connection, pubkey: PublicKey) {
   return new anchor.Program(IDL, provider);
 }
 
-export type DelegationStatus = {
-  isDelegated: boolean;
-  fqdn?: string;
-  delegationRecord?: { authority: string; owner: string; delegationSlot: number };
-};
-
 export async function getDelegationStatus(account: PublicKey): Promise<DelegationStatus> {
   const res = await fetch(ROUTER, {
     method: "POST",
@@ -128,22 +124,8 @@ export async function getDelegationStatus(account: PublicKey): Promise<Delegatio
       params: [account.toBase58()],
     }),
   });
-  const body = (await res.json()) as { result?: DelegationStatus; error?: { message: string } };
-  if (body.error) {
-    // A private run is delegated to the TEE validator, which the router does
-    // not resolve into an fqdn ("delegated to unknown ER node: MTEW…"). It is
-    // still delegated: the endpoint is the documented TEE rollup.
-    if (body.error.message.includes("unknown ER node") && body.error.message.includes(TEE_VALIDATOR.toBase58())) {
-      return { isDelegated: true, fqdn: TEE_ENDPOINT };
-    }
-    throw new Error(body.error.message);
-  }
-  return body.result ?? { isDelegated: false };
-}
-
-export function normaliseFqdn(fqdn: string): string {
-  const withScheme = fqdn.startsWith("http") ? fqdn : `https://${fqdn}`;
-  return withScheme.replace(/\/+$/, "");
+  const body = (await res.json()) as RouterResponse;
+  return parseDelegationResponse(body);
 }
 
 /** Connection to the rollup that currently owns the account, or null if it lives on base. */

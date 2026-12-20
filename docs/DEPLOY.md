@@ -99,6 +99,18 @@ cd web && RUN=<run pda> NONCE=<u64> node scripts/rescue-run.mts   # lockdown + c
 
 (Usually not needed: the server sweep in `/api/auth/me` settles abandoned runs.)
 
+## 2b. Tests before a deploy
+
+```bash
+cd web && npm test          # 53 Node unit + 14 component tests (no network, no DB)
+cd .. && cargo test         # 9 unit + 36 LiteSVM (needs the v0 test artifact; see README)
+cd web && RUN_DEVNET_E2E=1 npm run test:devnet   # real ER + PER runs on devnet (~0.04 SOL)
+```
+
+`test:devnet` uses `E2E_WALLET` (default `~/.config/solana/id.json`) and the
+authority's SOL; it leaves nothing delegated when it passes. Run it before a
+demo or a deploy that touches the program or the ER client.
+
 ## 3. Operations
 
 ```bash

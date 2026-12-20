@@ -24,9 +24,20 @@ export function permissionPda(run: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([PERMISSION_SEED, run.toBuffer()], PERMISSION_PROGRAM_ID)[0];
 }
 
-/** True when an ER endpoint is the TEE (private) rollup rather than a public one. */
-export function isTeeEndpoint(url: string): boolean {
-  return /(^|\.|\/\/)[a-z0-9-]*tee[a-z0-9-]*\.magicblock\.app/i.test(url) || url.includes("localhost:6699");
+/**
+ * True when an ER endpoint is the TEE (private) rollup rather than a public
+ * one: the configured TEE endpoint (`NEXT_PUBLIC_TEE_RPC`), a `*-tee*.magicblock.app`
+ * host or the local QFS emulator.
+ */
+export function isTeeEndpoint(url: string, teeEndpoint: string = TEE_ENDPOINT): boolean {
+  const clean = url.replace(/\/+$/, "");
+  if (clean === teeEndpoint.replace(/\/+$/, "")) return true;
+  return /(^|\.|\/\/)[a-z0-9-]*tee[a-z0-9-]*\.magicblock\.app/i.test(clean) || clean.includes("localhost:6699");
+}
+
+/** Attach an auth token to an endpoint URL (tokens are credentials: never log the result). */
+export function withToken(endpoint: string, token: string): string {
+  return `${endpoint.replace(/\/+$/, "")}?token=${encodeURIComponent(token)}`;
 }
 
 type Cached = { token: string; exp: number };
@@ -71,5 +82,5 @@ export async function erEndpoint(
   const base = endpoint.replace(/\/+$/, "");
   if (!isTeeEndpoint(base)) return base;
   const { token } = await authToken(base, pubkey, signMessage);
-  return `${base}?token=${encodeURIComponent(token)}`;
+  return withToken(base, token);
 }

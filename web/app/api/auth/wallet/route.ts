@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { logServerError } from "@/lib/server/errors";
 import { PublicKey } from "@solana/web3.js";
-import nacl from "tweetnacl";
 import { randomBytes } from "node:crypto";
+import { buildChallenge, parseWallet, verifyWalletSignature } from "@/lib/server/walletAuth";
 import {
   claimFaucet,
   createSession,
@@ -33,24 +33,13 @@ const NONCES = new Map<string, Pending>();
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
-    const raw = url.searchParams.get("wallet") ?? "";
-    let wallet: string;
-    try {
-      wallet = new PublicKey(raw).toBase58();
-    } catch {
-      return NextResponse.json({ error: "bad_wallet" }, { status: 400 });
-    }
+    const wallet = parseWallet(url.searchParams.get("wallet") ?? "");
+    if (!wallet) return NextResponse.json({ error: "bad_wallet" }, { status: 400 });
     if (!rateLimit(`wallet:nonce:${clientIp(req)}`, 30, 60_000)) {
       return NextResponse.json({ error: "too_many" }, { status: 429 });
     }
     const nonce = randomBytes(16).toString("hex");
-    const issued = new Date().toISOString();
-    const message = [
-      "THE VAULT · SIGN IN",
-      `wallet: ${wallet}`,
-      `nonce: ${nonce}`,
-      `issued: ${issued}`,
-    ].join("\n");
+    const message = buildChallenge(wallet, nonce, new Date().toISOString());
     if (NONCES.size > 5000) {
       const now = Date.now();
       for (const [k, v] of NONCES) if (v.exp < now) NONCES.delete(k);
@@ -75,29 +64,16 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => null)) as
       | { wallet?: unknown; signature?: unknown }
       | null;
-    const raw = typeof body?.wallet === "string" ? body.wallet : "";
+    const wallet = parseWallet(typeof body?.wallet === "string" ? body.wallet : "");
+    if (!wallet) return NextResponse.json({ error: "bad_wallet" }, { status: 400 });
     const signature = typeof body?.signature === "string" ? body.signature : "";
-    let pubkey: PublicKey;
-    try {
-      pubkey = new PublicKey(raw);
-    } catch {
-      return NextResponse.json({ error: "bad_wallet" }, { status: 400 });
-    }
-    const wallet = pubkey.toBase58();
     const pending = NONCES.get(wallet);
     if (!pending || pending.exp < Date.now()) {
       return NextResponse.json({ error: "expired" }, { status: 401 });
     }
-    let sigBytes: Buffer;
-    try {
-      sigBytes = Buffer.from(signature, "base64");
-    } catch {
-      return NextResponse.json({ error: "bad_signature" }, { status: 400 });
+    if (!verifyWalletSignature(pending.message, signature, wallet)) {
+      return NextResponse.json({ error: "bad_signature" }, { status: 401 });
     }
-    const ok =
-      sigBytes.length === 64 &&
-      nacl.sign.detached.verify(Buffer.from(pending.message, "utf8"), sigBytes, pubkey.toBuffer());
-    if (!ok) return NextResponse.json({ error: "bad_signature" }, { status: 401 });
     NONCES.delete(wallet);
 
     const user = await walletUser(wallet);
@@ -112,7 +88,7 @@ export async function POST(req: Request) {
         } else if (await claimFaucet(user.id)) {
           faucetBudgetTake();
           try {
-            faucetSig = await faucetFunding(pubkey, FAUCET_LAMPORTS);
+            faucetSig = await faucetFunding(new PublicKey(wallet), FAUCET_LAMPORTS);
             await recordFaucet(user.id, faucetSig, FAUCET_LAMPORTS);
           } catch (e) {
             faucetBudgetRefund();

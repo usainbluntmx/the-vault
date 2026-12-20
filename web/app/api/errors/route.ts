@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { sha256Hex } from "@/lib/server/crypto";
 import { errorCount24h, errorsSummary, recordError } from "@/lib/server/errors";
+import { sanitizeErrorReport } from "@/lib/server/errorIntake";
 import { currentUser } from "@/lib/server/session";
 import { clientIp, rateLimit } from "@/lib/server/guard";
 
@@ -18,36 +19,16 @@ export async function POST(req: Request) {
     if (!rateLimit(`errors:${clientIp(req)}`, 30, 60_000)) {
       return NextResponse.json({ ok: false }, { status: 429 });
     }
-    const body = (await req.json().catch(() => null)) as {
-      scope?: unknown;
-      message?: unknown;
-      stack?: unknown;
-      route?: unknown;
-      meta?: unknown;
-    } | null;
-    const message = typeof body?.message === "string" ? body.message.trim().slice(0, 1000) : "";
-    if (!message) return NextResponse.json({ ok: false }, { status: 400 });
-    const scope = typeof body?.scope === "string" ? body.scope.trim().slice(0, 64) : "client";
-    const stack = typeof body?.stack === "string" ? body.stack.slice(0, 4000) : null;
-    const route = typeof body?.route === "string" ? body.route.slice(0, 200) : null;
-    let meta: Record<string, unknown> | null = null;
-    if (body?.meta && typeof body.meta === "object" && !Array.isArray(body.meta)) {
-      const clean: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(body.meta as Record<string, unknown>).slice(0, 8)) {
-        if (["string", "number", "boolean"].includes(typeof v)) {
-          clean[k.slice(0, 40)] = typeof v === "string" ? v.slice(0, 200) : v;
-        }
-      }
-      meta = Object.keys(clean).length ? clean : null;
-    }
+    const clean = sanitizeErrorReport(await req.json().catch(() => null));
+    if (!clean) return NextResponse.json({ ok: false }, { status: 400 });
     const user = await currentUser().catch(() => null);
     await recordError({
       source: "client",
-      scope: scope || "client",
-      message,
-      stack,
-      route,
-      meta,
+      scope: clean.scope,
+      message: clean.message,
+      stack: clean.stack,
+      route: clean.route,
+      meta: clean.meta,
       userId: user?.id ?? null,
     });
     return NextResponse.json({ ok: true });

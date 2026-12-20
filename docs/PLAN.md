@@ -13,7 +13,7 @@
 
 Verified on devnet and in production:
 
-- **Engine and contract:** clock, LONG/SHORT position with leverage, PnL, equity floor, `extract`/`lockdown`, ER delegation, `commit_run`, `settle` with payout == formula (±0 lamports) and `lockdown` paying 0. Rust tests green (9 unit + 29 LiteSVM).
+- **Engine and contract:** clock, LONG/SHORT position with leverage, PnL, equity floor, `extract`/`lockdown`, ER delegation, `commit_run`, `settle` with payout == formula (±0 lamports) and `lockdown` paying 0. Rust tests green (9 unit + 36 LiteSVM).
 - **Instructions:** `init_vault`, `update_vault`, `sweep_house`, `start_run`, `start_run_custom` (The Forge), `delegate_run`, `init_permission` (private rollup), `open_position`, `close_position`, `extract`, `commit_run`, `lockdown`, `settle`.
 - **Private ER (The Fog):** `M_PRIVATE` delegates the run to the TEE validator; `init_permission` creates the private `EphemeralPermission` on the TEE (run PDA pays its prefunded rent; members = session key, player, faucet recovery key). The client reads/writes through `devnet-tee.magicblock.app?token=…`; a stranger or tokenless reader gets `null`. Verified on devnet: member read ok, stranger blocked, permission absent on base, full run settles with payout == formula ±0.
 - **Non-custodial wallets:** CONNECT PHANTOM / SOLFLARE signs a challenge; the account has no email/password/secret; the start tx is built by the server and signed in the browser, `extract` is signed in the browser, `settle` is cranked by the faucet key (permissionless).
@@ -24,7 +24,7 @@ Verified on devnet and in production:
 - **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marks `ok:false` if the house drops below 0.4 SOL, under the 0.351 SOL worst-case reserve + buffer), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres with `vault_results` and `vault_runs`; abandoned-run sweep; extract guard (`extract-guard`); faucet hardening (per-IP limit, hourly global budget, atomic claims).
 - **Economics:** the entry is the stake; payout = stake ± PnL, capped per vault; first clear of each vault pays a 2× entry bonus (requires at least one order). Entries 0.01–0.05 SOL; fixed leverage 25×–250×. House funded with **4.93 SOL** ahead of judging; `sweep_house` sends net losses to the faucet and keeps a 0.351 SOL program-wide reserve.
 - **Oracle:** Pyth Lazer price read inside the ER; owner, feed address, price > 0 and **freshness ≤ 3 s** checked on chain.
-- **Tests:** 20 JS tests (`npm test`, local engine ↔ Rust parity, extract guard, bot, vault table), `tsc --noEmit` and `pnpm build` green, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
+- **Tests:** 53 Node unit tests + 14 component tests (`npm test` = `node --test` + `vitest`), 9 Rust unit + 36 LiteSVM, plus devnet-gated `npm run test:devnet` (public ER lifecycle and Private ER lifecycle on The Fog) and the manual `e2e-devnet.mts` / `rescue-run.mts`. `tsc --noEmit` and `pnpm build` green. ER/PER coverage: TEE token flow (stub server), router TEE mapping, permission PDA, prefund rent, `init_permission` guards, member vs stranger reads, delegation invariant, hidden-loot HUD, wallet connect UI.
 
 Not done (see §12): demo video, real-device (iOS/Android) pass. Mainnet is **out of scope** — this is a devnet build.
 
@@ -166,7 +166,7 @@ Full detail in `docs/UI.md`.
 
 ## 9. Acceptance criteria (binary)
 
-- [x] Rust tests green (9 unit + 29 LiteSVM).
+- [x] Rust tests green (9 unit + 36 LiteSVM).
 - [x] SBPF v3 build produces `.so` + IDL without errors.
 - [x] Program deployed on devnet; `getAccountInfo` returns `executable=true`.
 - [x] Devnet: `start_run → delegate → open → close → extract → commit_run → settle` pays the formula (±1 lamport). (`web/scripts/e2e-devnet.mts`, ±0)
@@ -174,7 +174,7 @@ Full detail in `docs/UI.md`.
 - [x] A complete run in a browser in < 90 s, one wallet, no popup per trade (validated in production: signup / guest, faucet, run, extract, settle, profile/ranks).
 - [x] RUN has no more than 8 words of copy outside numbers.
 - [x] The map shows 5 campaign nodes + Forge + 1 locked.
-- [x] `pnpm build`, `tsc --noEmit` and `npm test` green (20 tests).
+- [x] `pnpm build`, `tsc --noEmit` and `npm test` green (53 unit + 14 component tests).
 - [x] Clear probability per vault measured with the simulator and retune applied (see `docs/TUNING.md`).
 - [x] The Fog runs on the Private Ephemeral Rollup: member reads the run, a stranger is blocked, payout ±0 (`per-e2e` probe, Dec 20).
 - [x] Non-custodial wallet connect (Phantom/Solflare) plays a full run with the user's own key.
@@ -268,3 +268,10 @@ Accepted / out of code: daily leaderboard ranks by best equity (volume); Turnsti
 - **Non-custodial:** `vault_users.custodial`; `POST /api/auth/wallet` (challenge → ed25519 verify → session + first-claim faucet), `/api/run/start` returns the unsigned start+delegate tx for external users, `POST /api/run/confirm` checks the landed tx and waits for delegation, `/api/run/extract` refuses external users (browser signs), `/api/run/settle` cranks with the faucet key; sweep rescues abandoned wallet runs with the same crank key.
 - **Error tracking:** `vault_errors`, `/api/errors` (POST intake rate-limited; GET with `x-analytics-token`), `window.onerror` / `unhandledrejection`, React error boundary, `logServerError` in API catches, `/api/health.errors24h`.
 - Verified: `pnpm test` 20/20, `tsc`, `pnpm build`, Rust 9 + 29 tests, PER e2e on devnet (stranger read null, no-token read null, permission null on base, payout == formula ±0).
+
+### Test suite for ER / Private ER (Dec 20)
+- **Rust (LiteSVM, 36 tests):** `setup_with_params` fixture; private run prefunds exactly `rent(EphemeralPermission::size_of(PERMISSION_MEMBERS))` over the public baseline (also on `start_run_custom`); public vaults add nothing; `init_permission` rejects a public run (`InvalidParam`), a foreign signer (`WrongSession`) and a wrong permission PDA; a private run still plays and settles flat on base.
+- **Node unit (53 tests, `npm run test:unit`):** new `tee.test.ts` (TEE endpoint detection, `getAuthToken` challenge flow against a local stub with signature verification, cache, near-expiry refresh, failure not cached, `permissionPda`, constants), `erRouting.test.ts` (router `unknown ER node: MTEW…` → TEE endpoint), `walletAuth.test.ts`, `wallet.test.ts`, `errors.test.ts`, `errors-handlers.test.ts`, `errorIntake.test.ts`. Refactors: `lib/erRouting.ts`, `lib/server/walletAuth.ts`, `lib/server/errorIntake.ts`.
+- **Frontend component (14 tests, vitest + jsdom):** AuthScreen wallet connect (no wallet, Phantom challenge→session, user rejection, API rejection), Profile external vs custodial sections, Fog door private label, hidden-loot `???` HUD, ErrorBoundary reporting.
+- **Devnet integration (gated by `RUN_DEVNET_E2E=1`, ~0.04 SOL from `E2E_WALLET`):** public ER run on The Till with delegation invariant + payout == formula; Private ER run on The Fog (TEE fqdn, private permission, member read, stranger/tokenless blocked, permission absent on base, payout == formula).
+- Dev deps added: `vitest`, `jsdom`, `@testing-library/react`, `@vitejs/plugin-react` (lockfile updated; Next build unaffected). `npm test` now runs both Node and vitest suites.
