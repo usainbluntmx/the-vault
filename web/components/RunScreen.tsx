@@ -113,6 +113,9 @@ export default function RunScreen({
   // only for the price readout text.
   const equity = equityOf(run, price);
   const open = run.side !== 0;
+  // Chart line tone: the open position's own PnL sign (not realized), so a
+  // LONG under its entry and a SHORT above its entry both read red.
+  const inProfit = open && run.entryPrice > 0 ? run.side * (price - run.entryPrice) >= 0 : null;
   // Hidden-loot vaults only hide the readout while a position is open, as the
   // brief promises: close it to see your equity and what EXTRACT pays.
   const hidden = Boolean(vault.hiddenLoot) && open;
@@ -193,6 +196,7 @@ export default function RunScreen({
         samples={samples}
         entry={open ? run.entryPrice : 0}
         side={run.side}
+        inProfit={inProfit}
         asset={vault.asset}
       />
 

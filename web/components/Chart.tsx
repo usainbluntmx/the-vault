@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef } from "react";
+import { blendRgb, rgbCss } from "@/lib/chartColor";
 
 export type PriceSample = { t: number; p: number };
 
@@ -8,6 +9,11 @@ type Props = {
   samples: PriceSample[];
   entry?: number;
   side?: 0 | 1 | -1;
+  /**
+   * Position PnL sign, independent of the side: true = in profit (acid),
+   * false = in loss (alarm), null/undefined = flat (acid, the default look).
+   */
+  inProfit?: boolean | null;
   /** Asset ticker shown on the chart (SOL, BTC, ETH). */
   asset?: string;
 };
@@ -22,23 +28,6 @@ type Trail = {
 
 /** Visible time window of the chart; older samples scroll off the left edge. */
 const WINDOW_MS = 24_000;
-
-function rgba(color: string, alpha: number): string {
-  const h = color.trim();
-  const m = /^#([0-9a-f]{3,8})$/i.exec(h);
-  if (!m) return h;
-  const s = m[1];
-  const full =
-    s.length === 3 || s.length === 4
-      ? s
-          .slice(0, 3)
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : s.slice(0, 6);
-  const n = parseInt(full, 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-}
 
 /** Catmull-Rom through the points, emitted as cubic beziers. */
 function trace(path: Trail, pts: Point[]) {
@@ -59,7 +48,7 @@ function trace(path: Trail, pts: Point[]) {
   }
 }
 
-function Chart({ samples, entry = 0, side = 0, asset }: Props) {
+function Chart({ samples, entry = 0, side = 0, inProfit, asset }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dataRef = useRef<PriceSample[]>(samples);
@@ -68,6 +57,9 @@ function Chart({ samples, entry = 0, side = 0, asset }: Props) {
   // newest one carries spring momentum so the head flows like a water wave.
   const dispRef = useRef<number[]>([]);
   const velRef = useRef(0);
+  // 1 = acid (in profit), 0 = alarm (in loss); eased so a sign flip is a
+  // short crossfade instead of a hard colour jump.
+  const mixRef = useRef(inProfit === false ? 0 : 1);
 
   dataRef.current = samples;
 
@@ -83,7 +75,9 @@ function Chart({ samples, entry = 0, side = 0, asset }: Props) {
     const alarm = styles.getPropertyValue("--alarm").trim() || "#ff4d3d";
     const lineColor = styles.getPropertyValue("--line").trim() || "#1a2230";
     const muted = styles.getPropertyValue("--muted").trim() || "#7c8b9e";
-    const color = side === -1 ? alarm : acid;
+    // Flat (no position): keep the acid look. With a position open the line
+    // follows the PnL sign (profit ↔ loss), whichever side it is on.
+    const targetMix = inProfit === false ? 0 : 1;
 
     let w = 0;
     let h = 0;
@@ -108,6 +102,10 @@ function Chart({ samples, entry = 0, side = 0, asset }: Props) {
       raf = requestAnimationFrame(draw);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
+
+      mixRef.current += (targetMix - mixRef.current) * (reduced ? 1 : 0.18);
+      const tone = blendRgb(alarm, acid, mixRef.current);
+      const color = rgbCss(tone);
 
       const data = dataRef.current;
       if (!data.length) return;
@@ -232,8 +230,8 @@ function Chart({ samples, entry = 0, side = 0, asset }: Props) {
         area.closePath();
         const breath = reduced ? 0 : Math.sin(performance.now() / 700) * 0.05;
         const grad = ctx.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0, rgba(color, 0.28 + breath));
-        grad.addColorStop(1, rgba(color, 0));
+        grad.addColorStop(0, rgbCss(tone, 0.28 + breath));
+        grad.addColorStop(1, rgbCss(tone, 0));
         ctx.fillStyle = grad;
         ctx.fill(area);
 
@@ -284,12 +282,12 @@ function Chart({ samples, entry = 0, side = 0, asset }: Props) {
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [entry, side]);
+  }, [entry, side, inProfit]);
 
   const last = samples.length ? samples[samples.length - 1].p : 0;
 
   return (
-    <div className="chart" ref={wrapRef}>
+    <div className="chart" ref={wrapRef} data-tone={inProfit === false ? "loss" : "profit"}>
       {asset && (
         <span className="chart-asset mono">
           <i aria-hidden="true" />

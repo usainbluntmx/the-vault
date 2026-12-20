@@ -2004,6 +2004,12 @@ button {
   animation: glowPulse 1.6s ease-in-out infinite;
 }
 
+/* Position underwater: the asset pill dot follows the chart's alarm tone. */
+.chart[data-tone="loss"] .chart-asset i {
+  background: var(--alarm);
+  box-shadow: 0 0 8px var(--alarm);
+}
+
 /* Very short phones: compact the vault door so ENTER stays near the fold. */
 @media (max-height: 620px) {
   .door-card {
