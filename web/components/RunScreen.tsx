@@ -58,11 +58,17 @@ function useSmoothValue(target: number) {
     const tick = () => {
       const t = tgt.current;
       const c = cur.current;
-      const eps = Math.max(0.005, Math.abs(t) * 1e-5);
-      if (Math.abs(t - c) > eps) {
+      // Relative-only epsilon: an absolute floor (0.005 for SOL, 0.9 for BTC)
+      // used to freeze the number (and anything derived from it) while the
+      // price still moved — a $60 asset could sit half a cent stale forever.
+      const eps = Math.max(1e-9, Math.abs(t) * 1e-7);
+      const gap = Math.abs(t - c);
+      if (gap > eps) {
         // 0.32/frame at 60 fps → ~95 % of the move in ~135 ms (was 0.16: ~290 ms),
-        // still a glide between 1 Hz feed ticks without feeling delayed.
-        cur.current = c + (t - c) * 0.32;
+        // still a glide between 1 Hz feed ticks without feeling delayed. The
+        // last step snaps exactly onto the target so it never parks near it.
+        const next = c + (t - c) * 0.32;
+        cur.current = Math.abs(t - next) <= eps ? t : next;
         setShown(cur.current);
       }
       raf = requestAnimationFrame(tick);
@@ -102,7 +108,10 @@ export default function RunScreen({
 
   const left = timeLeftOf(run, now);
   const pct = Math.max(0, Math.min(1, left / run.totalMs));
-  const equity = equityOf(run, shownPrice);
+  // Money (equity, PnL, stake, payout) always comes from the raw feed price so
+  // the colour and the numbers flip on the tick itself; the glide below is
+  // only for the price readout text.
+  const equity = equityOf(run, price);
   const open = run.side !== 0;
   // Hidden-loot vaults only hide the readout while a position is open, as the
   // brief promises: close it to see your equity and what EXTRACT pays.

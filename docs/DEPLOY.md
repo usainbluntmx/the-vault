@@ -102,7 +102,7 @@ cd web && RUN=<run pda> NONCE=<u64> node scripts/rescue-run.mts   # lockdown + c
 ## 2b. Tests before a deploy
 
 ```bash
-cd web && npm test          # 58 Node unit + 16 component tests (no network, no DB)
+cd web && npm test          # 58 Node unit + 20 component tests (no network, no DB)
 cd .. && cargo test         # 9 unit + 36 LiteSVM (needs the v0 test artifact; see README)
 cd web && RUN_DEVNET_E2E=1 npm run test:devnet   # real ER + PER runs on devnet (~0.04 SOL)
 ```

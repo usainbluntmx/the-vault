@@ -129,14 +129,23 @@ function Chart({ samples, entry = 0, side = 0, asset }: Props) {
         velRef.current = 0;
       } else {
         for (let i = 0; i < lastIdx; i++) {
-          const d = data[i].p - disp[i];
-          disp[i] = Math.abs(d) < Math.abs(data[i].p) * 1e-5 ? data[i].p : disp[i] + d * 0.3;
+          const target = data[i].p;
+          const d = target - disp[i];
+          // Snap exactly onto the sample instead of stopping 1e-5 relative
+          // short of it ($0.9 on a BTC print).
+          const near = Math.max(Math.abs(target) * 1e-9, 1e-12);
+          disp[i] = Math.abs(d) <= near ? target : disp[i] + d * 0.3;
         }
-        // Head spring: settles within ±5 % in ~350 ms (was ~570 ms) and keeps
-        // a smaller overshoot (~20 % vs ~33 %), so the ripple stays but the
-        // head no longer trails a 1 Hz tick by half a second.
-        velRef.current = (velRef.current + (data[lastIdx].p - disp[lastIdx]) * 0.065) * 0.8;
+        // Head spring: near-critical k=0.09/d=0.72 → 90 % of a tick in ~130 ms,
+        // within ±5 % after ~300 ms with a small overshoot (~10 %) so the head
+        // reads as a live feed (the old 33 % overshoot bounced past the print).
+        const head = data[lastIdx].p;
+        velRef.current = (velRef.current + (head - disp[lastIdx]) * 0.09) * 0.72;
         disp[lastIdx] += velRef.current;
+        if (Math.abs(head - disp[lastIdx]) <= Math.max(Math.abs(head) * 1e-9, 1e-12)) {
+          disp[lastIdx] = head;
+          velRef.current = 0;
+        }
       }
 
       // Time-based x axis: the whole line scrolls left every frame, even between ticks.

@@ -189,7 +189,7 @@ RUN=<run> NONCE=<u64> node scripts/rescue-run.mts   # lockdown + commit + settle
 
 ```bash
 cd web
-npm test                 # 58 Node unit tests + 16 component tests (vitest + jsdom)
+npm test                 # 58 Node unit tests + 20 component tests (vitest + jsdom)
 npm run test:unit        # Node only: engine parity, extract guard, bot, TEE/PER, routing, wallet, errors
 npm run test:ui          # vitest only: wallet connect UI, Profile/Door/RunScreen rules, ErrorBoundary
 RUN_DEVNET_E2E=1 npm run test:devnet   # real ER + Private ER runs on devnet (~0.04 SOL from E2E_WALLET)
@@ -216,7 +216,9 @@ What the ER / Private ER suites cover:
   (challenge → wallet signature → session, rejection paths), Profile
   non-custodial vs custodial sections, The Fog door private label, hidden-loot
   HUD (`???` while a position is open), ResultScreen passing the traded asset
-  to the share card, error boundary reporting.
+  to the share card, RunScreen PnL/colour following the raw feed price (a
+  sub-half-cent drop flips it at once; readout converges on tiny moves), error
+  boundary reporting.
 - `tests/devnet/er.test.mts` — public ER on The Till: start+delegate in one tx,
   delegation invariant (the account is owned by the Delegation Program on base
   while it lives on the rollup), open/close/extract on the ER, commit, base
