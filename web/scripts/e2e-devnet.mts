@@ -25,7 +25,9 @@ import {
   delegateBufferPdaFromDelegatedAccountAndOwnerProgram,
   delegationMetadataPdaFromDelegatedAccount,
   delegationRecordPdaFromDelegatedAccount,
+  getAuthToken,
 } from "@magicblock-labs/ephemeral-rollups-sdk";
+import nacl from "tweetnacl";
 import { payoutLamports, clearsVault } from "../lib/settle-math.ts";
 import { VAULTS } from "../lib/vaults.ts";
 
@@ -39,6 +41,10 @@ const FEEDS: Record<string, string> = {
 };
 const LOCKDOWN_MODE = process.argv.includes("--lockdown");
 const VAULT_ID = Number(process.env.E2E_VAULT ?? 0);
+const TEE_VALIDATOR = new PublicKey("MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo");
+const TEE_URL = "https://devnet-tee.magicblock.app";
+const PERMISSION_PROGRAM_ID = new PublicKey("ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1");
+const EPHEMERAL_VAULT_ID = new PublicKey("MagicVau1t999999999999999999999999999999999");
 
 const idl = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "../lib/idl/the_vault.json"), "utf8"),
@@ -97,8 +103,22 @@ async function delegation(account: PublicKey) {
     }),
   });
   const body = (await res.json()) as { result?: { isDelegated: boolean; fqdn?: string }; error?: { message: string } };
-  if (body.error) throw new Error(`router: ${body.error.message}`);
+  if (body.error) {
+    // TEE-delegated (private) runs: the router does not resolve an fqdn.
+    if (String(body.error.message).includes("unknown ER node") && String(body.error.message).includes(TEE_VALIDATOR.toBase58())) {
+      return { isDelegated: true, fqdn: TEE_URL };
+    }
+    throw new Error(`router: ${body.error.message}`);
+  }
   return body.result ?? { isDelegated: false };
+}
+
+async function tokenUrl(url: string, kp: Keypair): Promise<string> {
+  if (!/tee/.test(url)) return url;
+  const { token } = await getAuthToken(url, kp.publicKey, (m) =>
+    Promise.resolve(nacl.sign.detached(m, kp.secretKey)),
+  );
+  return `${url}?token=${token}`;
 }
 
 async function waitDelegated(account: PublicKey, want: boolean, timeoutMs = 60_000) {
@@ -162,28 +182,51 @@ const sigStart = await send(
 );
 console.log("[base] start_run      ", sigStart);
 
-const sigDel = await send(
-  base,
-  programBase.methods.delegateRun(nonceBn).accounts({
-    payer: payer.publicKey,
-    bufferRun: delegateBufferPdaFromDelegatedAccountAndOwnerProgram(run, PROGRAM_ID),
-    delegationRecordRun: delegationRecordPdaFromDelegatedAccount(run),
-    delegationMetadataRun: delegationMetadataPdaFromDelegatedAccount(run),
-    run,
-    ownerProgram: PROGRAM_ID,
-    delegationProgram: DELEGATION_PROGRAM_ID,
-    systemProgram: SystemProgram.programId,
-  }),
-  [payer],
-);
+let delegateBuilder = programBase.methods.delegateRun(nonceBn).accounts({
+  payer: payer.publicKey,
+  bufferRun: delegateBufferPdaFromDelegatedAccountAndOwnerProgram(run, PROGRAM_ID),
+  delegationRecordRun: delegationRecordPdaFromDelegatedAccount(run),
+  delegationMetadataRun: delegationMetadataPdaFromDelegatedAccount(run),
+  run,
+  ownerProgram: PROGRAM_ID,
+  delegationProgram: DELEGATION_PROGRAM_ID,
+  systemProgram: SystemProgram.programId,
+});
+// A private vault pins the TEE validator.
+if (vault.privateRun) {
+  delegateBuilder = delegateBuilder.remainingAccounts([
+    { pubkey: TEE_VALIDATOR, isWritable: false, isSigner: false },
+  ]);
+}
+const sigDel = await send(base, delegateBuilder, [payer]);
 console.log("[base] delegate_run   ", sigDel);
 
 const st = await waitDelegated(run, true);
 const erUrl = (st.fqdn!.startsWith("http") ? st.fqdn! : `https://${st.fqdn}`).replace(/\/+$/, "");
 console.log("ER endpoint           ", erUrl);
 
-const er = new Connection(erUrl, "confirmed");
+const er = new Connection(await tokenUrl(erUrl, session), "confirmed");
 const programEr = programAt(er, session);
+if (vault.privateRun) {
+  const permission = PublicKey.findProgramAddressSync(
+    [Buffer.from("permission:"), run.toBuffer()],
+    PERMISSION_PROGRAM_ID,
+  )[0];
+  const sigPerm = await send(
+    er,
+    programEr.methods.initPermission(nonceBn).accounts({
+      session: session.publicKey,
+      run,
+      permission,
+      ephemeralVault: EPHEMERAL_VAULT_ID,
+      magicProgram: MAGIC_PROGRAM_ID,
+      permissionProgram: PERMISSION_PROGRAM_ID,
+    }),
+    [session],
+    true,
+  );
+  console.log("[ER]   init_permission", sigPerm);
+}
 
 // 2. ER: open + close (or let the clock die)
 const sigOpen = await send(

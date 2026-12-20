@@ -3,18 +3,21 @@
 **Program:** `the_vault` · `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — **deployed on devnet**
 **Web:** https://the-vault.zerotwolabs.xyz (Dokploy, `docker-compose.yml`, `docs/DEPLOY.md`)
 **Workspace:** `~/work/the-vault` — git initialized Dec 15, 2026
-**Last updated:** Dec 18, 2026
+**Last updated:** Dec 20, 2026
 
 **One-sentence goal:** a solo 90-second run game where every trade costs clock and you must extract before the vault closes; five campaign vaults on a map, one per verb, the last one a boss, plus a custom vault.
 
 ---
 
-## 0. Current state (Dec 18, 2026)
+## 0. Current state (Dec 20, 2026)
 
 Verified on devnet and in production:
 
 - **Engine and contract:** clock, LONG/SHORT position with leverage, PnL, equity floor, `extract`/`lockdown`, ER delegation, `commit_run`, `settle` with payout == formula (±0 lamports) and `lockdown` paying 0. Rust tests green (9 unit + 29 LiteSVM).
-- **Instructions:** `init_vault`, `update_vault`, `sweep_house`, `start_run`, `start_run_custom` (The Forge), `delegate_run`, `open_position`, `close_position`, `extract`, `commit_run`, `lockdown`, `settle`.
+- **Instructions:** `init_vault`, `update_vault`, `sweep_house`, `start_run`, `start_run_custom` (The Forge), `delegate_run`, `init_permission` (private rollup), `open_position`, `close_position`, `extract`, `commit_run`, `lockdown`, `settle`.
+- **Private ER (The Fog):** `M_PRIVATE` delegates the run to the TEE validator; `init_permission` creates the private `EphemeralPermission` on the TEE (run PDA pays its prefunded rent; members = session key, player, faucet recovery key). The client reads/writes through `devnet-tee.magicblock.app?token=…`; a stranger or tokenless reader gets `null`. Verified on devnet: member read ok, stranger blocked, permission absent on base, full run settles with payout == formula ±0.
+- **Non-custodial wallets:** CONNECT PHANTOM / SOLFLARE signs a challenge; the account has no email/password/secret; the start tx is built by the server and signed in the browser, `extract` is signed in the browser, `settle` is cranked by the faucet key (permissionless).
+- **Error tracking:** `vault_errors` table + `POST/GET /api/errors` (token-gated summary), window error handlers + React error boundary, `logServerError` in API catches, `/api/health` reports `errors24h`.
 - **Vaults:** 5 campaign + **The Forge** (custom: you pick leverage, entry and clock; unlocked by clearing The Auditor) + **The Bell** (locked season-two teaser).
 - **Web:** landing (with **TRY FREE · NO ACCOUNT** and **PLAY WITH EMAIL**), MAP (5 nodes + Forge + locked Bell; entry in SOL per vault), DOOR (STAKE AT RISK, fixed leverage, brief), RUN (chart, clock, **STAKE in SOL + PnL %**, LONG/SHORT, fixed vault leverage, EXTRACT), RESULT (PnL %, payout, ENTRY/PAYOUT/NET ledger, on-chain proof), **Profile**, **Ranks** (global leaderboard by net SOL; daily board by PnL %), **How to play**, floating iOS-style **dock**, **Daily Vault**, share card (PNG: round PnL % + leverage + VAULT CLEARED/EXTRACTED/BANKED; no SOL amounts, no entry/exit prices), synthesized SFX + haptics with mute, installable PWA (iOS/Android), mobile UI verified 320→844 px.
 - **Accounts:** custodial email+password, **guest mode** (one tap, resumable from the same browser), faucet of 0.1 SOL per account + 24h refill when the wallet is below the cheapest entry (0.01 SOL), persistent session, wallet chip, one-time recovery code, email change from PROFILE.
@@ -23,7 +26,7 @@ Verified on devnet and in production:
 - **Oracle:** Pyth Lazer price read inside the ER; owner, feed address, price > 0 and **freshness ≤ 3 s** checked on chain.
 - **Tests:** 20 JS tests (`npm test`, local engine ↔ Rust parity, extract guard, bot, vault table), `tsc --noEmit` and `pnpm build` green, `e2e-devnet.mts` (payout ±0, lockdown 0), `rescue-run.mts`.
 
-Not done (see §12): demo video, real-device (iOS/Android) pass, external error tracking, non-custodial wallet connect. Mainnet is **out of scope** — this is a devnet build.
+Not done (see §12): demo video, real-device (iOS/Android) pass. Mainnet is **out of scope** — this is a devnet build.
 
 ---
 
@@ -68,7 +71,8 @@ Off-chain (Postgres): `users` (encrypted custodial wallet, password hash), `sess
 | `sweep_house(amount)` | base | authority (`ADMIN`) | moves house net losses to the pinned `FAUCET`; must keep the 0.351 SOL worst-case reserve |
 | `start_run(vault_id, nonce)` | base | player | pays entry, funds session, creates `Run` |
 | `start_run_custom(lev, dur, entry, nonce)` | base | player | same, for The Forge (bounded ranges, requires clearing The Auditor) |
-| `delegate_run(nonce)` | base | player | delegates `Run` to the ER (same tx as `start_run`) |
+| `delegate_run(nonce)` | base | player | delegates `Run` to the ER (same tx as `start_run`); remaining account #0 pins the validator (TEE validator for a private vault) |
+| `init_permission(nonce)` | ER (TEE) | session | creates the run's private `EphemeralPermission` via the permission program (payer/authority = run PDA; idempotent; `M_PRIVATE` only) |
 | `open_position(nonce, side, leverage)` | ER | session | opens long/short and burns clock |
 | `close_position(nonce)` | ER | session | realizes PnL and burns clock (+ `HOLD_DRAIN` if set) |
 | `extract(nonce)` | ER | player + session | closes any open position (charging cost + drain), marks `Extracted` |
@@ -105,7 +109,7 @@ Off-chain (Postgres): `users` (encrypted custodial wallet, password hash), `sess
 |---|---|---|---|---|---|---|---|---|---|---|
 | 0 | **The Till** | SOL | 90 s | 5 s | 25× | — | 0.01 SOL | 1.10× | 1.00× | break-even · max +10% |
 | 1 | **The Fuse** | SOL | 70 s | 10 s | 100× | — | 0.02 SOL | 1.50× | 1.05× | +5% · max +50% |
-| 2 | **The Fog** | BTC | 100 s | 6 s | 150× | `HIDDEN_LOOT` | 0.03 SOL | 2.00× | 1.05× | +5% · max +100% |
+| 2 | **The Fog** | BTC | 100 s | 6 s | 150× | `HIDDEN_LOOT + PRIVATE` (TEE) | 0.03 SOL | 2.00× | 1.05× | +5% · max +100% |
 | 3 | **The Leak** | ETH | 90 s | 5 s | 200× | `HOLD_DRAIN` | 0.04 SOL | 2.00× | 1.05× | +5% · max +100% |
 | 4 | **The Auditor** | SOL | 80 s | 8 s | 250× | `HIDDEN_LOOT + HOLD_DRAIN` | 0.05 SOL | 3.00× | 1.10× | +10% · max +200% |
 | 5 | **The Forge** | SOL | 30–180 s (pick) | 5 s | 50/100/200× (pick, locked per run) | `CUSTOM` (entry 0.01/0.02/0.05) | pick | 2.00× | 1.00× | break-even · max +100% |
@@ -172,6 +176,9 @@ Full detail in `docs/UI.md`.
 - [x] The map shows 5 campaign nodes + Forge + 1 locked.
 - [x] `pnpm build`, `tsc --noEmit` and `npm test` green (20 tests).
 - [x] Clear probability per vault measured with the simulator and retune applied (see `docs/TUNING.md`).
+- [x] The Fog runs on the Private Ephemeral Rollup: member reads the run, a stranger is blocked, payout ±0 (`per-e2e` probe, Dec 20).
+- [x] Non-custodial wallet connect (Phantom/Solflare) plays a full run with the user's own key.
+- [x] Error tracking live: client + server errors in `vault_errors`, visible at `GET /api/errors`.
 - [ ] 40–60 s demo video with one winning and one losing run.
 - [ ] Real-device pass (iOS Safari PWA + Android Chrome), share card, safe areas.
 
@@ -204,18 +211,19 @@ The engine (clock, PnL, extract/lockdown, ER delegation) was prototyped locally 
 1. ~~**Tuning simulator**~~ — done (`lib/sim.ts`, `scripts/tune.mts`, `docs/TUNING.md`).
 2. ~~**House verification**~~ — done; house funded to 4.93 SOL; e2e pays without `HouseUnderfunded`.
 3. **Real-device test (iOS + Android):** installed PWA, native share card, safe areas, auth keyboard.
-4. **Demo video 40–60 s** (one winning and one losing run).
+4. **Demo video 40–60 s** (one winning and one losing run; include The Fog private run).
 
 ### P1 — product (post-demo, devnet)
 5. ~~**Password recovery**~~ — done: one-time recovery code (12 chars, sha256, rotated on use, revokes sessions); shown at signup; `POST /api/auth/recover`; rotation from PROFILE requires the current password.
 6. ~~**Email change**~~ — done: `POST /api/auth/email` (session + current password), form in PROFILE.
 7. ~~**Practice bots**~~ — done: free off-chain PRACTICE from each vault door; runs the real engine against a bot (`lib/bot.ts`); Forge practice mirrors the chosen leverage/duration.
 8. ~~**Minimal analytics**~~ — done: `vault_events` table (allow-list), `POST /api/events`, `GET /api/analytics` (token derived from `VAULT_MASTER_KEY`, header only), `npm run stats` funnel.
-9. **Non-custodial wallet connect** (Phantom/Solflare) for users who already have a wallet; keep custodial as the fast path.
-10. **External error tracking** (today only `/api/health` and own counters).
+9. ~~**Non-custodial wallet connect**~~ — done: challenge sign-in, wallet accounts, browser-signed start/extract, server cranker settle.
+10. ~~**External error tracking**~~ — done: `vault_errors` + `/api/errors` + client handlers/boundary + health `errors24h`.
 
 ### P2 — out of scope today
 11. Program audit, multisig upgrade authority, legal review for real money, house liquidity with real SOL, email verification/captcha on faucet, managed Postgres backups, external uptime monitoring.
+12. Private ER on other vaults (The Auditor), operator-alerting on `vault_errors` (e.g. webhook when a scope spikes).
 
 ---
 
@@ -252,3 +260,11 @@ Accepted / out of code: daily leaderboard ranks by best equity (volume); Turnsti
 - **Clearer numbers:** landing hero and steps state what you risk (the entry, from 0.01 SOL) and that leverage (25×–250×) multiplies the move; vault rows show `stake · duration` and `leverage · max +%` instead of mimicking an "up to 200×" return; DOOR shows **STAKE AT RISK**; OG image says SIX VAULTS.
 - **Design points already fixed after their test:** price freshness is 3 s (was 10 s); first-clear bonus requires `trades > 0`; the house has zero rake by design (EV 1.000×, and pays bonuses) — left as is for devnet.
 - **Mainnet:** explicitly out of scope.
+
+### PER + non-custodial + error tracking (Dec 20)
+- **Program** (`7a467a2`, upgraded in place on devnet; `.so` sha256 matches the dump): `M_PRIVATE` (bit 3), `TEE_VALIDATOR`, `init_permission` (create the private `EphemeralPermission` on the ER with `CreateEphemeralPermissionCpi`; run PDA is payer/authority and signs by seeds; members = session, player, faucet recovery key), and the permission rent pre-funded by `start_run`/`start_run_custom` only for `M_PRIVATE` vaults (~7.3k lamports). Gotcha: the ephemeral vault account must be writable in the context or the CPI fails with `PrivilegeEscalation`.
+- **TEE delegation:** the router answers `account has been delegated to unknown ER node: MTEW…` for TEE-delegated accounts; `getDelegationStatus` maps that to `devnet-tee.magicblock.app`. Tokens (`getAuthToken`, challenge signed by the member) are cached in memory and never persisted or logged; `lib/tee.ts` is shared by browser and server.
+- **The Fog** is `PRIVATE` on chain (modifiers 9) with copy that states the TEE truthfully; the door shows `PRIVATE EPHEMERAL ROLLUP · TEE`.
+- **Non-custodial:** `vault_users.custodial`; `POST /api/auth/wallet` (challenge → ed25519 verify → session + first-claim faucet), `/api/run/start` returns the unsigned start+delegate tx for external users, `POST /api/run/confirm` checks the landed tx and waits for delegation, `/api/run/extract` refuses external users (browser signs), `/api/run/settle` cranks with the faucet key; sweep rescues abandoned wallet runs with the same crank key.
+- **Error tracking:** `vault_errors`, `/api/errors` (POST intake rate-limited; GET with `x-analytics-token`), `window.onerror` / `unhandledrejection`, React error boundary, `logServerError` in API catches, `/api/health.errors24h`.
+- Verified: `pnpm test` 20/20, `tsc`, `pnpm build`, Rust 9 + 29 tests, PER e2e on devnet (stranger read null, no-token read null, permission null on base, payout == formula ±0).

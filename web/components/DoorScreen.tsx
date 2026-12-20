@@ -69,6 +69,9 @@ export default function DoorScreen({
         <h1>{vault.name}</h1>
         <p className="door-rule">{vault.rule}</p>
         <p className="door-asset mono">TRADES {vault.asset} · USD</p>
+        {vault.privateRun && (
+          <p className="door-daily mono">PRIVATE EPHEMERAL ROLLUP · TEE · ONLY YOU CAN READ IT</p>
+        )}
         {isDaily && (
           <p className="door-daily mono">
             DAILY VAULT · RESETS IN {formatCountdown(daily.resetsAt - Date.now())}

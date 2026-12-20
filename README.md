@@ -48,12 +48,14 @@ pay from House to run.player, write PlayerProgress, close Run
 | Pricing Oracle (Pyth Lazer) | SOL/BTC/ETH feeds are read **inside the ER** on every price-sensitive instruction; owner (`PriCems…`), address, freshness (≤ 3 s) and price > 0 are checked on chain. |
 | Commit + undelegate | `commit_run` uses `MagicIntentBundleBuilder::commit_and_undelegate` as a separate instruction (the ER rejects a state write + magic-program CPI in the same ix: `ExternalAccountDataModified`). |
 | Session keys | The browser holds an ephemeral session key per run that can open/close/lockdown that single run; it can never extract or receive the payout. |
+| Private Ephemeral Rollup (TEE) | **The Fog** delegates its run to the TEE validator (`MTEWGuqx…`). `init_permission` creates a private `EphemeralPermission` on the rollup (the run PDA pays its rent and signs by seeds): members are the session key, the player and the faucet recovery key. Only they can read or write the run through `devnet-tee.magicblock.app?token=…`; the permission is ER-only (no account on base) and the final state is published when `commit_run` settles. |
 | Permissionless lifecycle | `settle` (and `lockdown`/`commit_run` after the deadline) can be cranked by anyone; payouts always go to `run.player`. The server sweeps abandoned runs. |
 
 ## On-chain addresses (devnet)
 
 - **Program:** `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1`
 - **House PDA:** `EbSMvCR3UfxKTGgRMTmVSA8V7Q4XmPHJ2sMdwZKUPxmo`
+- **TEE validator:** `MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo` · **Permission program:** `ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1`
 - **Vault PDAs:** The Till `EfVJgiRcuPMAeJk9ztpM2E92oc1ztUYxS2oocSpoVFMx` · The Fuse `91dJmYziwM1Z27sMUjiqweXVJZE7wMDfC6VnoYCb8oS2` · The Fog `3TsnhCkQgb8jaJ8pqiZBTtPwhPaLkuwZmpC2HtDhN9mg` · The Leak `BNQYiWFVa1f1KQVoWokqdp5u93PiJrmBGPBAiv6Wne3p` · The Auditor `151BJ7Y1nD1ZKQF4spHQb9uLniSWHrFEXhaXnhNqhsR` · The Forge `4uJ38sSCzBNogfpiTnav1AdhJcuQvf9kRAvH74LojLzs`
 
 **Example complete run (The Till, 17 Dec 2026):**
@@ -65,7 +67,7 @@ pay from House to run.player, write PlayerProgress, close Run
 - settle (base): `VsxRuSoCaVyNxwhQqGozTmkMqdUbNQRqHNLvcRWZrcfQidnYdfStpY6UvdA6uu8GjT2QGPr7Q5Zr8JofmNVCAd4`
 - base txs are on [explorer.solana.com (devnet)](https://explorer.solana.com/address/99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1?cluster=devnet); ER txs are executed by the MagicBlock validator (the ER endpoint for an account is returned by the router).
 
-**Status (Dec 18, 2026): playable end-to-end on devnet.** The lifecycle
+**Status (Dec 20, 2026): playable end-to-end on devnet, including a private run on The Fog.** The lifecycle
 `start_run → delegate_run → ER open/close → extract → commit_run → settle` is
 verified on devnet and the payout matches the formula to the lamport; `lockdown`
 pays 0. The web client creates a custodial devnet wallet from email + password
@@ -80,8 +82,20 @@ credentials stay in that browser so the account can be resumed later. Each vault
 door also offers **PRACTICE**: a free off-chain run on the real engine against a
 bot (`lib/bot.ts`) with no entry and no payout. `npm run stats` prints the
 analytics summary (`vault_events` + `POST /api/events` + `GET /api/analytics`,
-token derived from `VAULT_MASTER_KEY`). Deploy target: Dokploy (homelab) via
-`docker-compose.yml` — see `docs/DEPLOY.md`.
+token derived from `VAULT_MASTER_KEY`).
+
+Sign-in has three doors: email + password (custodial demo wallet), one-tap
+guest, and **CONNECT PHANTOM / SOLFLARE** (non-custodial). A wallet account signs
+a one-time challenge to sign in, the server builds `start_run + delegate_run`
+and the browser signs and sends it, `extract` is signed in the browser, and the
+permissionless `settle` is cranked by the server — no key of yours is ever held
+server-side. Client and server errors land in Postgres (`vault_errors`): the
+browser reports through `POST /api/errors` (window handlers + a React error
+boundary) and API routes through `logServerError`; `GET /api/errors` (same
+`x-analytics-token` as `/api/analytics`) returns counts by scope and the last
+50 reports, and `/api/health` includes `errors24h`.
+
+Deploy target: Dokploy (homelab) via `docker-compose.yml` — see `docs/DEPLOY.md`.
 
 ## Layout
 
@@ -118,6 +132,10 @@ docker-compose.yml    web + postgres, Traefik labels for Dokploy
   The Fuse 100×, The Fog 150×, The Leak 200×, The Auditor 250× (program bound
   `MAX_LEVERAGE = 250`). There is no leverage selector in a run: `open_position`
   always uses the run's `max_leverage`.
+- **The Fog (vault 2) is private.** Its `modifiers` carry `M_PRIVATE`; `start_run`
+  pre-funds the run PDA with the ~7k lamports of permission rent, the run is
+  delegated to the TEE validator, and `init_permission` (ER only) creates the
+  private `EphemeralPermission` through the permission program via CPI.
 - **The Forge (vault 5, `M_CUSTOM`)** unlocks after clearing The Auditor. Its
   `start_run_custom` lets the player pick leverage (50/100/200×, locked for the
   whole run), entry fee
@@ -173,16 +191,27 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
 - `app/page.tsx` — landing at `/` (hero, 3 steps, vault table from
   `lib/vaults.ts`, tech strip). The game lives at `/play`; the manifest
   `start_url` points there so an installed PWA boots straight into play.
-- `lib/program.ts` — PDAs, delegation status via the MagicBlock router, ER
+- `lib/tee.ts` — Private ER wiring: TEE validator/endpoint, `EphemeralPermission`
+  PDA, auth tokens (`getAuthToken`) cached in memory, tokenized TEE URLs.
+- `lib/wallet.ts` — injected Phantom/Solflare bridge (sign in, sign tx).
+- `lib/errors.ts` + `components/ErrorBoundary.tsx` — client error tracker and
+  crash screen.
+- `lib/program.ts` — PDAs, delegation status via the MagicBlock router (a TEE
+  delegation answers "unknown ER node: MTEW…" and maps to the TEE endpoint), ER
   connection, tx helpers, Pyth Lazer price decode (`price i64 @73`, `exp i32 @89`,
   `publish_time i64 @93`). Feeds only publish inside the rollups: base reads are
   stale (measured: price 0, ~590 days old); the four ER endpoints are 0–1 s fresh.
 - `lib/server/*` — Postgres (lazy `ensureSchema`), scrypt password hashes,
   AES-256-GCM encrypted custodial wallets, session cookies, chain signer.
 - `app/api/auth/*` — signup (creates wallet + faucet transfer), login, logout, me.
-- `app/api/run/*` — `start` (start_run + delegate_run, returns ER endpoint),
-  `extract` (adds the player signature to the client-built ER tx), `settle`
-  (waits undelegation, settles on base, returns payout + progress).
+- `app/api/run/*` — `start` (start_run + delegate_run, returns ER endpoint; for
+  a wallet account it returns the unsigned tx instead), `confirm` (wallet path:
+  the signed start landed, wait for delegation), `extract` (adds the player
+  signature to the client-built ER tx — custodial only), `settle` (waits
+  undelegation, settles on base, returns payout + progress; cranks with the
+  faucet key for external wallets).
+- `app/api/auth/wallet` — challenge + signature login for Phantom/Solflare.
+- `app/api/errors` — client error intake + operator summary.
 - `app/api/health` — DB ping, house balance, env presence (no secrets).
 - `components/Game.tsx` — live price from the ER feed (420 ms poll in a run),
   session key held in the browser for `open_position` / `close_position` /
@@ -223,6 +252,14 @@ secret encrypted (AES-256-GCM, `VAULT_MASTER_KEY`) and sends `FAUCET_LAMPORTS`
 checks both client-side and server-side, and the button lives in PROFILE.
 Devnet only, test funds, no real money. The faucet secret is NOT the program
 authority key.
+- **Non-custodial wallets.** `vault_users.custodial = false` rows have no email,
+  password or `secret_enc`: `POST /api/auth/wallet` verifies an ed25519
+  signature over a server challenge, `/api/run/start` returns the start tx for
+  the browser to sign, `/api/run/extract` refuses (the browser signs in place),
+  and `settle` is cranked by the faucet key (permissionless, pays `run.player`).
+- **Error tracking.** `vault_errors(source, scope, message, stack, route, meta,
+  user_id)`; client intake rate-limited per IP, recent + 24h counts exposed at
+  `GET /api/errors`. No external service or DSN is required.
 - **Losses accumulate in the house, the faucet is the bank.** Entries go to the
   house PDA, winners are paid from it, and the authority sweeps net losses to
   the faucet wallet with `sweep_house` (`scripts/sweep_house.mts --keep 0.5`).

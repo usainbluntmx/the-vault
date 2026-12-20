@@ -70,7 +70,25 @@ curl -s https://<domain>/sw.js | head -3                   # service worker serv
    wallet is under 0.01 SOL and 24h passed since the last grant).
 8. Phone: open in Safari → Share → Add to Home Screen → launch standalone.
    Android Chrome: `INSTALL APP` chip under the map.
-9. Check balances: `solana balance 4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB --url devnet`
+9. **The Fog (Private ER).** ENTER → the door shows `PRIVATE EPHEMERAL ROLLUP ·
+   TEE`; the run is delegated to `MTEWGuqx…`, `init_permission` creates the
+   private `EphemeralPermission` on the TEE and the browser reads/writes through
+   `devnet-tee.magicblock.app?token=…`. Play it like any vault: LONG → EXTRACT →
+   settle. `solana account <run>` on base during the run shows the Delegation
+   Program as owner; the permission PDA (`["permission:", run]` under
+   `ACLseoPoy…`) does not exist on base.
+10. **Wallet connect.** With Phantom/Solflare installed, AUTH → `CONNECT PHANTOM ·
+    NON-CUSTODIAL` → sign the challenge → the map shows your own wallet, the
+    first sign-in funds it once from the faucet, ENTER asks the wallet to sign
+    `start_run + delegate_run`, EXTRACT asks it to sign the extract tx, and the
+    server cranks `settle`. PROFILE shows `NON-CUSTODIAL · YOUR WALLET SIGNS`.
+11. **Error tracking.** `POST /api/errors` with `{"message":"probe","scope":"manual"}`
+    → `{"ok":true}`; `/api/health` includes `errors24h`; with the token
+    (`sha256("vault-analytics:" + VAULT_MASTER_KEY)` in `x-analytics-token`):
+    `curl -H "x-analytics-token: …" https://<domain>/api/errors` lists scopes and
+    the last 50 reports. Throw an error in the console to see `window.onerror`
+    reported.
+12. Check balances: `solana balance 4GJEpywsWJm98jzaoKKViZxuXyLZMNxkhYmhemyGvdhB --url devnet`
    and `solana balance EbSMvCR3UfxKTGgRMTmVSA8V7Q4XmPHJ2sMdwZKUPxmo --url devnet`.
 
 If a run gets stuck delegated (browser closed mid-run):
@@ -103,7 +121,25 @@ cd web && node scripts/sweep_house.mts --keep 0.5
 Postgres backup: the `db` service keeps data in the `vault-db` volume; with Dokploy's
 own Postgres you additionally get scheduled backups to S3.
 
-## 4. Known limits (devnet build)
+## 4. Private runs (PER) — operations
+
+- The TEE endpoint is `https://devnet-tee.magicblock.app`; the router does not
+  return an fqdn for a TEE-delegated account (`delegated to unknown ER node:
+  MTEWGuqx…`), which the client maps to that endpoint automatically.
+- Reading or sending to a private run needs the `?token=` of a permission
+  member. Tokens come from `getAuthToken` (the member signs the challenge), are
+  cached in process/browser memory and are never persisted or logged.
+- Members of a private run: the session key (browser), the player wallet and
+  the pinned faucet key (recovery). That lets the sweep lock down and settle an
+  abandoned private run even for an external wallet.
+- `init_permission` is idempotent; the permission lives only inside the TEE
+  rollup and disappears with the undelegation — there is no permission account
+  on base to clean up.
+- If the TEE rollup is down, private runs fail at `init_permission` (the start
+  tx already paid the entry): the run stays delegated and the sweep will settle
+  it as locked once it is reachable again.
+
+## 5. Known limits (devnet build)
 
 - Custodial wallets: the server can sign for users; `VAULT_MASTER_KEY` compromise
   exposes every demo wallet. Devnet play money only.
@@ -128,3 +164,11 @@ own Postgres you additionally get scheduled backups to S3.
   still enforces ownership, clock and single-use.
 - Guest mode stores the random guest email/password in `localStorage`; treating
   that key as sensitive matters only on shared devices (acceptable on devnet).
+- Non-custodial accounts (`custodial = false`) have no email, password or
+  `secret_enc`; the server can only crank `settle`/rescue for them. Signing in
+  requires the same wallet extension (Phantom/Solflare).
+- Error tracking is self-hosted (Postgres): no external alerting. `VAULT_MASTER_KEY`
+  also derives the `/api/errors` and `/api/analytics` operator token.
+- The private permission includes the faucet key as a recovery member (operator
+  can read a private run to lock it down); the browser's session key and the
+  player wallet are the only player-side members.

@@ -4,13 +4,22 @@
  * commit if delegated, then settle on base. `settle` is permissionless and
  * always pays `run.player`, so this works for custodial players too.
  *
- * Usage: RUN=<run pda> NONCE=<u64> node scripts/rescue-run.mts
+ * Private runs (The Fog) live in the TEE rollup: the router answers "delegated
+ * to unknown ER node" and reading/sending needs a member's token. The faucet
+ * key is a member of every private run's permission, so for those pass:
+ *
+ * Usage: RUN=<run pda> NONCE=<u64> [RESCUE_KEYPAIR=<file>] node scripts/rescue-run.mts
  */
 import fs from "node:fs";
 import path from "node:path";
 import * as anchor from "@anchor-lang/core";
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
-import { MAGIC_CONTEXT_ID, MAGIC_PROGRAM_ID } from "@magicblock-labs/ephemeral-rollups-sdk";
+import {
+  MAGIC_CONTEXT_ID,
+  MAGIC_PROGRAM_ID,
+  getAuthToken,
+} from "@magicblock-labs/ephemeral-rollups-sdk";
+import nacl from "tweetnacl";
 
 const HOME = process.env.HOME!;
 const ROUTER = process.env.ROUTER ?? "https://devnet-router.magicblock.app/";
@@ -22,8 +31,17 @@ const PROGRAM_ID = new PublicKey(idl.address);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const payer = Keypair.fromSecretKey(
-  Uint8Array.from(JSON.parse(fs.readFileSync(path.join(HOME, ".config/solana/id.json"), "utf8"))),
+  Uint8Array.from(
+    JSON.parse(
+      fs.readFileSync(
+        process.env.RESCUE_KEYPAIR ?? path.join(HOME, ".config/solana/id.json"),
+        "utf8",
+      ),
+    ),
+  ),
 );
+const TEE_VALIDATOR = "MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo";
+const TEE_URL = "https://devnet-tee.magicblock.app";
 const run = new PublicKey(process.env.RUN!);
 const nonce = new anchor.BN(process.env.NONCE!);
 const programAt = (c: Connection) =>
@@ -53,7 +71,15 @@ const status = async () => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getDelegationStatus", params: [run.toBase58()] }),
   });
-  return ((await r.json()) as any).result ?? { isDelegated: false };
+  const body = (await r.json()) as any;
+  if (body.error) {
+    // TEE-delegated account: the router does not resolve its fqdn.
+    if (String(body.error.message).includes("unknown ER node") && String(body.error.message).includes(TEE_VALIDATOR)) {
+      return { isDelegated: true, fqdn: TEE_URL };
+    }
+    throw new Error(`router: ${body.error.message}`);
+  }
+  return body.result ?? { isDelegated: false };
 };
 
 const st = await status();
@@ -62,7 +88,14 @@ console.log("delegation:", st.isDelegated, st.fqdn);
 let player: PublicKey | null = null;
 
 if (st.isDelegated) {
-  const url = (st.fqdn.startsWith("http") ? st.fqdn : `https://${st.fqdn}`).replace(/\/+$/, "");
+  const plain = (st.fqdn.startsWith("http") ? st.fqdn : `https://${st.fqdn}`).replace(/\/+$/, "");
+  let url = plain;
+  if (/tee/.test(plain)) {
+    const { token } = await getAuthToken(plain, payer.publicKey, (m) =>
+      Promise.resolve(nacl.sign.detached(m, payer.secretKey)),
+    );
+    url = `${plain}?token=${token}`;
+  }
   const er = new Connection(url, "confirmed");
   const prog = programAt(er);
   const acc: any = await prog.account.run.fetch(run);

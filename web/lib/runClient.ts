@@ -120,6 +120,22 @@ async function sendEr(
   throw new ApiError("tx_unconfirmed");
 }
 
+/**
+ * The external wallet that owns `player`, silently reconnecting after a reload
+ * when the extension allows it (onlyIfTrusted).
+ */
+async function connectedWallet(player: string) {
+  const wallet = getWallet();
+  if (!wallet?.signTransaction) throw new ApiError("wallet_missing");
+  if (!wallet.publicKey) {
+    await wallet.connect({ onlyIfTrusted: true }).catch(() => null);
+  }
+  if (!wallet.publicKey || wallet.publicKey.toBase58() !== player) {
+    throw new ApiError("wallet_missing");
+  }
+  return wallet;
+}
+
 /** Polls a base or ER signature until confirmed. */
 async function waitSig(connection: Connection, sig: string): Promise<void> {
   for (let i = 0; i < 40; i++) {
@@ -186,13 +202,10 @@ export async function startLiveRun(
       session: session.publicKey.toBase58(),
       ...(custom ? { custom } : {}),
     });
-    const wallet = getWallet();
-    if (!wallet?.signTransaction || !wallet.publicKey || wallet.publicKey.toBase58() !== player) {
-      throw new ApiError("wallet_missing");
-    }
+    const wallet = await connectedWallet(player);
     const conn = baseConnection();
     const tx = Transaction.from(Buffer.from(prepared.unsigned, "base64"));
-    const signed = await wallet.signTransaction(tx);
+    const signed = await wallet.signTransaction!(tx);
     const sigStart = await conn.sendRawTransaction(signed.serialize(), {
       skipPreflight: false,
       preflightCommitment: "confirmed",
@@ -406,11 +419,8 @@ export async function liveExtract(ctx: RunView): Promise<SettleResult> {
   tx.partialSign(ctx.session);
   let sig: string;
   if (ctx.external) {
-    const wallet = getWallet();
-    if (!wallet?.signTransaction || !wallet.publicKey || wallet.publicKey.toBase58() !== ctx.player) {
-      throw new ApiError("wallet_missing");
-    }
-    const signed = await wallet.signTransaction(tx);
+    const wallet = await connectedWallet(ctx.player);
+    const signed = await wallet.signTransaction!(tx);
     sig = await er.sendRawTransaction(signed.serialize(), {
       skipPreflight: true,
       preflightCommitment: "confirmed",

@@ -9,8 +9,9 @@ const STEPS = [
 
 const TECH = [
   { k: "EPHEMERAL ROLLUP", v: "Orders settle gasless and instant." },
+  { k: "PRIVATE ER · TEE", v: "The Fog runs sealed inside Intel TDX." },
   { k: "PYTH LAZER", v: "Live prices inside the rollup." },
-  { k: "SOLANA DEVNET", v: "Custodial demo wallet. Test funds." },
+  { k: "SOLANA DEVNET", v: "Email wallet or your own. Test funds." },
 ];
 
 export default function Landing() {
