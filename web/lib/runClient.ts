@@ -4,6 +4,8 @@ import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from "@sol
 import { MAGIC_CONTEXT_ID, MAGIC_PROGRAM_ID } from "@magicblock-labs/ephemeral-rollups-sdk";
 import { api, ApiError } from "./api";
 import { FEEDS, IDL, baseConnection, readPriceAt, readPriceLive } from "./program";
+import { EPHEMERAL_VAULT_ID, PERMISSION_PROGRAM_ID, erEndpoint, permissionPda, secretKeySigner } from "./tee";
+import { getWallet } from "./wallet";
 import type { CustomConfig, Vault } from "./vaults";
 
 export { ApiError };
@@ -22,12 +24,28 @@ function erConnection(url: string): Connection {
   return c;
 }
 
+/**
+ * Private runs live in the TEE rollup: the endpoint needs the `?token=` of a
+ * permission member (the session key). Tokens are cached in memory by `tee.ts`
+ * and never stored in the RunView or sessionStorage.
+ */
+async function runEr(ctx: Pick<RunView, "erUrl" | "privateRun" | "session">): Promise<Connection> {
+  if (!ctx.privateRun) return erConnection(ctx.erUrl);
+  const url = await erEndpoint(ctx.erUrl, ctx.session.publicKey, secretKeySigner(ctx.session.secretKey));
+  return erConnection(url);
+}
+
 export type RunView = {
   /** Vault row this run belongs to (for resuming after a reload). */
   vaultId?: number;
   nonce: string;
   run: string;
+  /** Rollup endpoint (base URL; private runs add the TEE token per call). */
   erUrl: string;
+  /** True when the run lives in the Private Ephemeral Rollup (TEE). */
+  privateRun?: boolean;
+  /** True when the player signs with their own wallet (no custodial key on the server). */
+  external?: boolean;
   feed: PublicKey;
   session: Keypair;
   /** base58 of the custodial player wallet (signer for extract) */
@@ -102,6 +120,20 @@ async function sendEr(
   throw new ApiError("tx_unconfirmed");
 }
 
+/** Polls a base or ER signature until confirmed. */
+async function waitSig(connection: Connection, sig: string): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    const st = await connection.getSignatureStatuses([sig]);
+    const v = st.value[0];
+    if (v && (v.confirmationStatus === "confirmed" || v.confirmationStatus === "finalized")) {
+      if (v.err) throw new ApiError("tx_failed", JSON.stringify(v.err));
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new ApiError("tx_unconfirmed");
+}
+
 function mapRun(raw: any, base: Omit<RunView, "status" | "bankroll" | "realized" | "side" | "notional" | "entryPrice" | "startTs" | "deadline" | "trades" | "costSecs" | "drainSecs" | "capBps" | "clearBps" | "maxLeverage" | "modifiers">): RunView {
   return {
     ...base,
@@ -124,7 +156,7 @@ function mapRun(raw: any, base: Omit<RunView, "status" | "bankroll" | "realized"
 }
 
 async function fetchRunView(ctx: Omit<RunView, "status" | "bankroll" | "realized" | "side" | "notional" | "entryPrice" | "startTs" | "deadline" | "trades" | "costSecs" | "drainSecs" | "capBps" | "clearBps" | "maxLeverage" | "modifiers">): Promise<RunView> {
-  const er = erConnection(ctx.erUrl);
+  const er = await runEr(ctx);
   const program = sessionProgram(er, ctx.session);
   const raw: any = await program.account.run.fetch(new PublicKey(ctx.run));
   return mapRun(raw, ctx);
@@ -134,8 +166,55 @@ export async function startLiveRun(
   vault: Vault,
   player: string,
   custom?: CustomConfig,
+  external = false,
 ): Promise<RunView> {
   const session = Keypair.generate();
+  const common = {
+    vaultId: vault.id,
+    session,
+    player,
+    feed: FEEDS[vault.asset].address,
+    orderSigs: [] as string[],
+    privateRun: Boolean(vault.privateRun),
+    external,
+  };
+
+  if (external) {
+    // External wallet: the server builds the tx, the browser signs and sends it.
+    const prepared = await api<{ unsigned: string; nonce: string; run: string }>("/api/run/start", {
+      vaultId: vault.id,
+      session: session.publicKey.toBase58(),
+      ...(custom ? { custom } : {}),
+    });
+    const wallet = getWallet();
+    if (!wallet?.signTransaction || !wallet.publicKey || wallet.publicKey.toBase58() !== player) {
+      throw new ApiError("wallet_missing");
+    }
+    const conn = baseConnection();
+    const tx = Transaction.from(Buffer.from(prepared.unsigned, "base64"));
+    const signed = await wallet.signTransaction(tx);
+    const sigStart = await conn.sendRawTransaction(signed.serialize(), {
+      skipPreflight: false,
+      preflightCommitment: "confirmed",
+    });
+    await waitSig(conn, sigStart);
+    const confirmed = await api<{ erUrl: string; run: string }>("/api/run/confirm", {
+      nonce: prepared.nonce,
+      sig: sigStart,
+    });
+    const base = {
+      ...common,
+      nonce: prepared.nonce,
+      run: prepared.run,
+      erUrl: confirmed.erUrl,
+      startSig: sigStart,
+    };
+    if (base.privateRun) await initPermission(base);
+    const view = await fetchRunView(base);
+    saveRun(view);
+    return view;
+  }
+
   const started = await api<{ nonce: string; run: string; erUrl: string; sigStart?: string }>(
     "/api/run/start",
     {
@@ -145,19 +224,36 @@ export async function startLiveRun(
     },
   );
   const base = {
-    vaultId: vault.id,
+    ...common,
     nonce: started.nonce,
     run: started.run,
     erUrl: started.erUrl,
-    session,
-    player,
-    feed: FEEDS[vault.asset].address,
     startSig: started.sigStart,
-    orderSigs: [] as string[],
   };
+  // A private run is readable only once its EphemeralPermission exists on the
+  // TEE rollup: create it before the first read.
+  if (base.privateRun) await initPermission(base);
   const view = await fetchRunView(base);
   saveRun(view);
   return view;
+}
+
+/** ER (TEE). Create the run's private EphemeralPermission: the run PDA pays it. */
+async function initPermission(ctx: Pick<RunView, "erUrl" | "privateRun" | "session" | "nonce" | "run">): Promise<void> {
+  const er = await runEr(ctx);
+  const program = sessionProgram(er, ctx.session);
+  await sendEr(
+    er,
+    ctx.session,
+    program.methods.initPermission(new anchor.BN(ctx.nonce)).accounts({
+      session: ctx.session.publicKey,
+      run: new PublicKey(ctx.run),
+      permission: permissionPda(new PublicKey(ctx.run)),
+      ephemeralVault: EPHEMERAL_VAULT_ID,
+      magicProgram: MAGIC_PROGRAM_ID,
+      permissionProgram: PERMISSION_PROGRAM_ID,
+    }),
+  );
 }
 
 /* --------------------------- run persistence ------------------------------ */
@@ -213,7 +309,7 @@ export async function refreshRunView(ctx: RunView): Promise<RunView> {
 }
 
 export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Promise<RunView> {
-  const er = erConnection(ctx.erUrl);
+  const er = await runEr(ctx);
   const program = sessionProgram(er, ctx.session);
   const sig = await sendEr(
     er,
@@ -235,7 +331,7 @@ export async function liveOpen(ctx: RunView, side: 1 | -1, leverage: number): Pr
 }
 
 export async function liveClose(ctx: RunView): Promise<RunView> {
-  const er = erConnection(ctx.erUrl);
+  const er = await runEr(ctx);
   const program = sessionProgram(er, ctx.session);
   const sig = await sendEr(
     er,
@@ -257,7 +353,7 @@ export async function liveClose(ctx: RunView): Promise<RunView> {
 }
 
 async function commitRun(ctx: RunView): Promise<void> {
-  const er = erConnection(ctx.erUrl);
+  const er = await runEr(ctx);
   const program = sessionProgram(er, ctx.session);
   await sendEr(
     er,
@@ -289,9 +385,12 @@ export type SettleResult = {
   erSigs?: string[];
 };
 
-/** Extract: the client builds + signs the ER tx, the API adds the player signature. */
+/**
+ * Extract: the client builds + signs the ER tx (session key). A custodial run
+ * is cosigned by the API; an external wallet signs it in the browser.
+ */
 export async function liveExtract(ctx: RunView): Promise<SettleResult> {
-  const er = erConnection(ctx.erUrl);
+  const er = await runEr(ctx);
   const program = sessionProgram(er, ctx.session);
   const tx: Transaction = await program.methods
     .extract(new anchor.BN(ctx.nonce))
@@ -305,15 +404,30 @@ export async function liveExtract(ctx: RunView): Promise<SettleResult> {
   tx.feePayer = ctx.session.publicKey;
   tx.recentBlockhash = (await er.getLatestBlockhash("confirmed")).blockhash;
   tx.partialSign(ctx.session);
-  const got = await api<{ sig: string }>("/api/run/extract", {
-    nonce: ctx.nonce,
-    tx: tx.serialize({ requireAllSignatures: false }).toString("base64"),
-  });
+  let sig: string;
+  if (ctx.external) {
+    const wallet = getWallet();
+    if (!wallet?.signTransaction || !wallet.publicKey || wallet.publicKey.toBase58() !== ctx.player) {
+      throw new ApiError("wallet_missing");
+    }
+    const signed = await wallet.signTransaction(tx);
+    sig = await er.sendRawTransaction(signed.serialize(), {
+      skipPreflight: true,
+      preflightCommitment: "confirmed",
+    });
+    await waitSig(er, sig);
+  } else {
+    const got = await api<{ sig: string }>("/api/run/extract", {
+      nonce: ctx.nonce,
+      tx: tx.serialize({ requireAllSignatures: false }).toString("base64"),
+    });
+    sig = got.sig;
+  }
   await commitRun(ctx);
   const settled = await api<SettleResult>("/api/run/settle", { nonce: ctx.nonce });
   void refundSession(ctx);
   clearRun();
-  return { ...settled, erSigs: [...(ctx.orderSigs ?? []), got.sig] };
+  return { ...settled, erSigs: [...(ctx.orderSigs ?? []), sig] };
 }
 
 /**
@@ -347,7 +461,7 @@ export async function liveResume(ctx: RunView): Promise<SettleResult | null> {
 
 /** Clock ran out or liquidated: session locks the run, no player signature needed. */
 export async function liveLockdown(ctx: RunView): Promise<SettleResult> {
-  const er = erConnection(ctx.erUrl);
+  const er = await runEr(ctx);
   const program = sessionProgram(er, ctx.session);
   const sig = await sendEr(
     er,

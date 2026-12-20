@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { changeEmail, isEmail } from "@/lib/server/users";
 import { currentUser } from "@/lib/server/session";
 import { MAX_PASSWORD, clientIp, rateLimit } from "@/lib/server/guard";
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
     if (!password || password.length > MAX_PASSWORD) {
       return NextResponse.json({ error: "bad_credentials" }, { status: 400 });
     }
-    if (email.trim().toLowerCase() === user.email.toLowerCase()) {
+    if (email.trim().toLowerCase() === (user.email ?? "").toLowerCase()) {
       return NextResponse.json({ email: user.email });
     }
     const out = await changeEmail(user.id, email, password);
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ email: out.email });
   } catch (e) {
-    console.error("email", e);
+    logServerError("api/auth/email", e, { route: "/api/auth/email" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

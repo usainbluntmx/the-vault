@@ -9,7 +9,9 @@ import Dock from "./Dock";
 import WalletChip from "./WalletChip";
 
 type Props = {
-  email?: string;
+  email?: string | null;
+  /** true = Phantom/Solflare account: no email, no password, no recovery code. */
+  external?: boolean;
   address?: string;
   lamports?: number;
   stats?: { banked: number; spent: number };
@@ -42,6 +44,7 @@ const FAUCET_ERROR: Record<string, string> = {
 
 export default function ProfileScreen({
   email,
+  external,
   address,
   lamports,
   stats,
@@ -184,6 +187,7 @@ export default function ProfileScreen({
           {formatSolExact(Math.abs(net) / 1e9)}
         </span>
         {email && <span className="profile-email mono">{email}</span>}
+        {external && <span className="profile-email mono">NON-CUSTODIAL · YOUR WALLET SIGNS</span>}
         <WalletChip address={address} lamports={lamports} />
       </section>
 
@@ -237,114 +241,118 @@ export default function ProfileScreen({
         {faucetMsg && <p className="p-ok mono">{faucetMsg}</p>}
       </section>
 
-      <section className="p-recovery">
-        {recOpen ? (
-          <form className="auth-form" onSubmit={issueRecovery}>
-            <label className="auth-field">
-              <span>CURRENT PASSWORD</span>
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={recPw}
-                onChange={(e) => setRecPw(e.target.value)}
-                disabled={codeBusy}
-              />
-            </label>
-            <button type="submit" className="cta" disabled={codeBusy}>
-              {codeBusy ? "GENERATING…" : "GENERATE NEW CODE"}
-            </button>
+      {!external && (
+        <>
+        <section className="p-recovery">
+          {recOpen ? (
+            <form className="auth-form" onSubmit={issueRecovery}>
+              <label className="auth-field">
+                <span>CURRENT PASSWORD</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={recPw}
+                  onChange={(e) => setRecPw(e.target.value)}
+                  disabled={codeBusy}
+                />
+              </label>
+              <button type="submit" className="cta" disabled={codeBusy}>
+                {codeBusy ? "GENERATING…" : "GENERATE NEW CODE"}
+              </button>
+              <button
+                type="button"
+                className="auth-toggle"
+                onClick={() => {
+                  setRecOpen(false);
+                  setRecPw("");
+                  setCodeErr(null);
+                }}
+              >
+                CANCEL
+              </button>
+              {codeErr && <p className="auth-error">{codeErr}</p>}
+            </form>
+          ) : (
             <button
               type="button"
-              className="auth-toggle"
+              className="ghost"
               onClick={() => {
-                setRecOpen(false);
-                setRecPw("");
+                setRecOpen(true);
                 setCodeErr(null);
               }}
+              disabled={codeBusy}
             >
-              CANCEL
+              {recovery ? "NEW RECOVERY CODE" : "RECOVERY CODE"}
             </button>
-            {codeErr && <p className="auth-error">{codeErr}</p>}
-          </form>
-        ) : (
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              setRecOpen(true);
-              setCodeErr(null);
-            }}
-            disabled={codeBusy}
-          >
-            {recovery ? "NEW RECOVERY CODE" : "RECOVERY CODE"}
-          </button>
-        )}
-        {recovery && (
-          <div className="p-code">
-            <span className="k mono">SAVE IT — SHOWN ONCE, REPLACES THE OLD ONE</span>
-            <b className="mono auth-code">{recovery}</b>
-          </div>
-        )}
-        {!recOpen && codeErr && <p className="auth-error">{codeErr}</p>}
-      </section>
+          )}
+          {recovery && (
+            <div className="p-code">
+              <span className="k mono">SAVE IT — SHOWN ONCE, REPLACES THE OLD ONE</span>
+              <b className="mono auth-code">{recovery}</b>
+            </div>
+          )}
+          {!recOpen && codeErr && <p className="auth-error">{codeErr}</p>}
+        </section>
 
-      <section className="p-recovery">
-        {emailOpen ? (
-          <form className="auth-form" onSubmit={changeEmail}>
-            <label className="auth-field">
-              <span>NEW EMAIL</span>
-              <input
-                type="email"
-                autoComplete="email"
-                inputMode="email"
-                required
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-                disabled={emailBusy}
-              />
-            </label>
-            <label className="auth-field">
-              <span>CURRENT PASSWORD</span>
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={emailPw}
-                onChange={(e) => setEmailPw(e.target.value)}
-                disabled={emailBusy}
-              />
-            </label>
-            <button type="submit" className="cta" disabled={emailBusy}>
-              {emailBusy ? "SAVING…" : "SAVE EMAIL"}
-            </button>
+        <section className="p-recovery">
+          {emailOpen ? (
+            <form className="auth-form" onSubmit={changeEmail}>
+              <label className="auth-field">
+                <span>NEW EMAIL</span>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  required
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  disabled={emailBusy}
+                />
+              </label>
+              <label className="auth-field">
+                <span>CURRENT PASSWORD</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={emailPw}
+                  onChange={(e) => setEmailPw(e.target.value)}
+                  disabled={emailBusy}
+                />
+              </label>
+              <button type="submit" className="cta" disabled={emailBusy}>
+                {emailBusy ? "SAVING…" : "SAVE EMAIL"}
+              </button>
+              <button
+                type="button"
+                className="auth-toggle"
+                onClick={() => {
+                  setEmailOpen(false);
+                  setEmailErr(null);
+                }}
+              >
+                CANCEL
+              </button>
+              {emailErr && <p className="auth-error">{emailErr}</p>}
+            </form>
+          ) : (
             <button
               type="button"
-              className="auth-toggle"
+              className="ghost"
               onClick={() => {
-                setEmailOpen(false);
+                setEmailOpen(true);
+                setEmailDone(false);
                 setEmailErr(null);
               }}
             >
-              CANCEL
+              CHANGE EMAIL
             </button>
-            {emailErr && <p className="auth-error">{emailErr}</p>}
-          </form>
-        ) : (
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              setEmailOpen(true);
-              setEmailDone(false);
-              setEmailErr(null);
-            }}
-          >
-            CHANGE EMAIL
-          </button>
-        )}
-        {emailDone && !emailOpen && <p className="p-ok mono">EMAIL UPDATED</p>}
-      </section>
+          )}
+          {emailDone && !emailOpen && <p className="p-ok mono">EMAIL UPDATED</p>}
+        </section>
+        </>
+      )}
 
       <button
         type="button"

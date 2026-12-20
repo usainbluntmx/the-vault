@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/server/db";
 import { houseBalance } from "@/lib/server/chain";
+import { errorCount24h } from "@/lib/server/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -33,5 +34,11 @@ export async function GET() {
     faucet: Boolean(process.env.FAUCET_SECRET_KEY),
     master: Boolean(process.env.VAULT_MASTER_KEY),
   };
+  // Last 24h of client + server errors (see `GET /api/errors` for details).
+  try {
+    out.errors24h = await errorCount24h();
+  } catch {
+    out.errors24h = "error";
+  }
   return NextResponse.json(out, { status: out.ok ? 200 : 500 });
 }

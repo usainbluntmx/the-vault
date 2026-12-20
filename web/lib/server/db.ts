@@ -2,11 +2,15 @@ import postgres from "postgres";
 
 export type UserRow = {
   id: number;
-  email: string;
-  password_hash: string;
+  /** Null for an external (non-custodial) wallet account. */
+  email: string | null;
+  password_hash: string | null;
   recovery_hash?: string | null;
   wallet: string;
-  secret_enc: string;
+  /** Custodial wallets only. Null for an external wallet account. */
+  secret_enc: string | null;
+  /** false = the user signs with their own wallet (Phantom/Solflare). */
+  custodial: boolean;
   faucet_sig: string | null;
   faucet_at?: string | null;
   faucet_pending?: boolean;
@@ -53,6 +57,12 @@ export function ensureSchema(): Promise<void> {
       await sql`alter table vault_users add column if not exists recovery_hash text`;
       await sql`alter table vault_users add column if not exists faucet_at timestamptz`;
       await sql`alter table vault_users add column if not exists faucet_pending boolean not null default false`;
+      // Non-custodial (external wallet) accounts: no email, no password, no
+      // server-held key. Custodial stays the default for every existing row.
+      await sql`alter table vault_users add column if not exists custodial boolean not null default true`;
+      await sql`alter table vault_users alter column email drop not null`;
+      await sql`alter table vault_users alter column password_hash drop not null`;
+      await sql`alter table vault_users alter column secret_enc drop not null`;
       await sql`
         create table if not exists vault_sessions (
           token_hash text primary key,
@@ -100,6 +110,21 @@ export function ensureSchema(): Promise<void> {
         )
       `;
       await sql`create index if not exists vault_events_name_time on vault_events(name, created_at desc)`;
+      await sql`
+        create table if not exists vault_errors (
+          id bigserial primary key,
+          source text not null,
+          scope text not null,
+          message text not null,
+          stack text,
+          route text,
+          meta jsonb,
+          user_id bigint references vault_users(id) on delete set null,
+          created_at timestamptz not null default now()
+        )
+      `;
+      await sql`create index if not exists vault_errors_time on vault_errors(created_at desc)`;
+      await sql`create index if not exists vault_errors_scope_time on vault_errors(scope, created_at desc)`;
     })().catch((e) => {
       _schema = null;
       throw e;

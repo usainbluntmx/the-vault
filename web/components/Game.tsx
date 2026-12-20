@@ -79,6 +79,9 @@ const ERROR_TEXT: Record<string, string> = {
   tx_unconfirmed: "NOT CONFIRMED",
   too_many: "SLOW DOWN",
   bad_tx: "BAD EXTRACT REQUEST",
+  wallet_missing: "WALLET DISCONNECTED",
+  wallet_signed: "WALLET SIGNS THIS RUN",
+  tx_not_found: "TX NOT FOUND",
   server_error: "SERVER ERROR, TRY AGAIN",
 };
 
@@ -276,7 +279,7 @@ export default function Game() {
     try {
       setEpoch((x) => x + 1);
       syncClock();
-      const ctx = await (await rc()).startLiveRun(vault, me.address, custom);
+      const ctx = await (await rc()).startLiveRun(vault, me.address, custom, Boolean(me.external));
       sfx("open");
       buzz(12);
       setScreen({ kind: "run", vault, ctx });
@@ -661,6 +664,7 @@ export default function Game() {
     view = (
       <ProfileScreen
         email={me.email}
+        external={me.external}
         address={me.address}
         lamports={me.balance}
         stats={me.stats}

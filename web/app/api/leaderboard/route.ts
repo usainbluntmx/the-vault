@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
 import { boardRows, dailyBoard } from "@/lib/server/users";
@@ -96,7 +97,7 @@ export async function GET(req: Request) {
         : null,
     });
   } catch (e) {
-    console.error("leaderboard", e);
+    logServerError("api/leaderboard", e, { route: "/api/leaderboard" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

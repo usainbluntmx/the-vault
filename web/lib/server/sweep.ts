@@ -1,5 +1,6 @@
+import { PublicKey } from "@solana/web3.js";
 import type { UserRow } from "./db";
-import { rescueRun, userKeypair } from "./chain";
+import { crankerKeypair, rescueRun, userKeypair } from "./chain";
 import { addRunStats, claimRunSpent, markRunSettled, pendingRuns, recordRunResult } from "./users";
 
 const lastSweep = new Map<number, number>();
@@ -9,6 +10,10 @@ const THROTTLE_MS = 30_000;
  * Best-effort cleanup of runs the player left behind (closed tab, lost session
  * key). Runs in the background after a map load; `settle` is permissionless
  * and pays the player, so the payout is never lost to an abandoned run.
+ *
+ * Custodial accounts: the player key signs. External wallets: the faucet
+ * recovery key signs (it is a member of a private run's permission too), and
+ * `settle` still pays the wallet.
  */
 export function maybeSweep(user: UserRow): void {
   const now = Date.now();
@@ -18,9 +23,10 @@ export function maybeSweep(user: UserRow): void {
     try {
       const nonces = await pendingRuns(user.id, 20_000);
       if (nonces.length === 0) return;
-      const player = userKeypair(user.secret_enc);
+      const player = new PublicKey(user.wallet);
+      const signer = user.custodial ? userKeypair(user.secret_enc as string) : crankerKeypair();
       for (const n of nonces) {
-        const res = await rescueRun(player, BigInt(n));
+        const res = await rescueRun(player, BigInt(n), signer);
         if (res.status === "gone") {
           await markRunSettled(user.id, n);
         } else if (res.status === "settled") {

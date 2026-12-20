@@ -18,6 +18,8 @@ export type Vault = {
   brief?: string[];
   hiddenLoot?: boolean;
   holdDrain?: boolean;
+  /** PRIVATE: the run lives in MagicBlock's Private Ephemeral Rollup (TEE) with a private EphemeralPermission. */
+  privateRun?: boolean;
   /** CUSTOM: the player picks leverage, entry fee and clock length per run. */
   custom?: boolean;
   /** Vault id that must be cleared before this one unlocks (client gate; the program checks it too). */
@@ -37,6 +39,7 @@ export function clearBonusLamports(v: Pick<Vault, "entryLamports">): number {
 export const MOD_HIDDEN_LOOT = 1 << 0;
 export const MOD_HOLD_DRAIN = 1 << 1;
 export const MOD_CUSTOM = 1 << 2;
+export const MOD_PRIVATE = 1 << 3;
 
 /** CUSTOM vault (id 5) choices. The program bounds these ranges too. */
 export const CUSTOM_LEVERAGES = [50, 100, 200] as const;
@@ -53,11 +56,14 @@ export type CustomConfig = {
 export const HOLD_DRAIN_SECS = 1;
 
 /** On-chain `modifiers` byte for a vault row. */
-export function modifiersOf(vault: Pick<Vault, "hiddenLoot" | "holdDrain" | "custom">): number {
+export function modifiersOf(
+  vault: Pick<Vault, "hiddenLoot" | "holdDrain" | "custom" | "privateRun">,
+): number {
   return (
     (vault.hiddenLoot ? MOD_HIDDEN_LOOT : 0) |
     (vault.holdDrain ? MOD_HOLD_DRAIN : 0) |
-    (vault.custom ? MOD_CUSTOM : 0)
+    (vault.custom ? MOD_CUSTOM : 0) |
+    (vault.privateRun ? MOD_PRIVATE : 0)
   );
 }
 
@@ -119,9 +125,10 @@ const SEEDS: Omit<Vault, "entry">[] = [
     capBps: 20_000,
     clearBps: 10_500,
     hiddenLoot: true,
+    privateRun: true,
     brief: [
-      "Trades BTC. While a position is open your stake reads ???.",
-      "Close the position to reveal your stake.",
+      "Trades BTC inside a Private Ephemeral Rollup (TEE, Intel TDX).",
+      "Your stake reads ??? while a position is open; the run state is readable only by you (the TEE blocks everyone else).",
       "Trades at {LEV}× leverage.",
       "Extract for your stake ± PnL. Target +5%; max +100%.",
     ],

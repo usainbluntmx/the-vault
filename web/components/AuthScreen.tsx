@@ -2,6 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
+import { getWallet, hasWallet, walletLabel } from "@/lib/wallet";
+
+function toBase64(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+  return btoa(out);
+}
 
 type Props = { onAuthed: () => void };
 
@@ -14,6 +21,10 @@ const ERROR: Record<string, string> = {
   no_db: "SERVER NOT READY",
   too_many: "TOO MANY TRIES, WAIT A BIT",
   server_error: "SERVER ERROR, TRY AGAIN",
+  bad_wallet: "BAD WALLET ADDRESS",
+  expired: "CHALLENGE EXPIRED — TRY AGAIN",
+  bad_signature: "SIGNATURE DID NOT MATCH",
+  wallet_missing: "WALLET DISCONNECTED",
 };
 
 type AuthData = { error?: string; recoveryCode?: string };
@@ -30,6 +41,11 @@ export default function AuthScreen({ onAuthed }: Props) {
   const [copied, setCopied] = useState(false);
   /** Player-as-guest credentials kept in localStorage: the only way back in after sign out. */
   const [guestCreds, setGuestCreds] = useState<{ email: string; password: string } | null>(null);
+  const [walletReady, setWalletReady] = useState(false);
+
+  useEffect(() => {
+    setWalletReady(hasWallet());
+  }, []);
 
   useEffect(() => {
     try {
@@ -163,6 +179,40 @@ export default function AuthScreen({ onAuthed }: Props) {
     }
   }
 
+  /** Non-custodial sign-in: the wallet signs a one-time challenge; we hold no key. */
+  async function connectWallet() {
+    if (busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const w = getWallet();
+      if (!w || typeof w.signMessage !== "function" || typeof w.signTransaction !== "function") {
+        throw new Error("NO WALLET FOUND — INSTALL PHANTOM OR SOLFLARE");
+      }
+      const resp = await w.connect();
+      const pk = resp.publicKey ?? w.publicKey;
+      if (!pk) throw new Error("WALLET DID NOT SHARE A KEY");
+      const chRes = await fetch(`/api/auth/wallet?wallet=${pk.toBase58()}`);
+      const ch = (await chRes.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!chRes.ok || !ch.message) throw new Error(ERROR[ch.error ?? ""] ?? "TRY AGAIN");
+      const signed = await w.signMessage(new TextEncoder().encode(ch.message), "utf8");
+      const res = await fetch("/api/auth/wallet", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ wallet: pk.toBase58(), signature: toBase64(signed.signature) }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(ERROR[data.error ?? ""] ?? "TRY AGAIN");
+      onAuthed();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "NO CONNECTION";
+      // Wallet rejections arrive as an English message; show a short one.
+      setErr(/user rejected|rejected the request/i.test(msg) ? "SIGN-IN CANCELLED" : msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function copyCode() {
     if (!savedCode) return;
     try {
@@ -274,6 +324,12 @@ export default function AuthScreen({ onAuthed }: Props) {
         {mode !== "recover" && guestCreds && (
           <button type="button" className="cta" onClick={() => continueGuest()} disabled={busy}>
             {busy ? "OPENING…" : "CONTINUE AS GUEST"}
+          </button>
+        )}
+
+        {mode !== "recover" && (
+          <button type="button" className="ghost wallet-btn" onClick={connectWallet} disabled={busy}>
+            {busy ? "OPENING…" : walletReady ? `CONNECT ${walletLabel()} · NON-CUSTODIAL` : "CONNECT A WALLET"}
           </button>
         )}
 

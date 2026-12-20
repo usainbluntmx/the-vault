@@ -1,8 +1,16 @@
 import { NextResponse } from "next/server";
+import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
-import { ChainError, progressFor, settleRun, userKeypair } from "@/lib/server/chain";
-import { addRunStats, markRunSettled, recordRunResult, savedRunResult } from "@/lib/server/users";
+import { ChainError, crankerKeypair, progressFor, settleRun, userKeypair } from "@/lib/server/chain";
+import {
+  addRunStats,
+  claimRunSpent,
+  markRunSettled,
+  recordRunResult,
+  savedRunResult,
+} from "@/lib/server/users";
 import { parseNonce, rateLimit } from "@/lib/server/guard";
+import { logServerError } from "@/lib/server/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +25,14 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => null)) as { nonce?: unknown } | null;
     const nonce = parseNonce(body?.nonce);
     if (nonce === null) return NextResponse.json({ error: "bad_request" }, { status: 400 });
-    const player = userKeypair(user.secret_enc);
+    // Custodial: the player signs as before. External wallet: the server cannot
+    // sign for them, but `settle` is permissionless — the faucet key cranks it
+    // and the payout still goes to run.player.
+    const player = new PublicKey(user.wallet);
+    const signer = user.custodial ? userKeypair(user.secret_enc as string) : crankerKeypair();
     let result;
     try {
-      result = await settleRun(player, nonce);
+      result = await settleRun(player, nonce, signer);
     } catch (e) {
       // The abandoned-run sweep can settle first. The chain has nothing left
       // to do, but the player still deserves to see what was paid.
@@ -28,7 +40,7 @@ export async function POST(req: Request) {
         const saved = await savedRunResult(user.id, nonce.toString()).catch(() => null);
         if (saved) {
           await markRunSettled(user.id, nonce.toString()).catch(() => {});
-          const prog = await progressFor(player.publicKey).catch(() => null);
+          const prog = await progressFor(player).catch(() => null);
           return NextResponse.json({
             paid: saved.paid,
             payout: saved.paid - saved.bonus,
@@ -46,8 +58,12 @@ export async function POST(req: Request) {
       throw e;
     }
     await markRunSettled(user.id, nonce.toString()).catch(() => {});
-    // Entry was already booked as spent at start; only the payout is new.
-    await addRunStats(user.id, result.paid, 0, 1).catch((e) => console.error("stats", e));
+    // The entry is booked as spent at start (custodial); an external-wallet run
+    // that confirmed without the server hook books it here, exactly once.
+    const owed = await claimRunSpent(user.id, nonce.toString()).catch(() => false);
+    await addRunStats(user.id, result.paid, owed ? result.entryFee : 0, 1).catch((e) =>
+      logServerError("api/run/settle stats", e),
+    );
     await recordRunResult(
       user.id,
       result.vaultId,
@@ -58,13 +74,13 @@ export async function POST(req: Request) {
       nonce.toString(),
       result.bonus,
       result.sig,
-    ).catch((e) => console.error("result", e));
+    ).catch((e) => logServerError("api/run/settle result", e));
     return NextResponse.json(result);
   } catch (e) {
     if (e instanceof ChainError) {
       return NextResponse.json({ error: e.code, message: e.message }, { status: 400 });
     }
-    console.error("run/settle", e);
+    logServerError("api/run/settle", e, { route: "/api/run/settle" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

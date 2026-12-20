@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { PublicKey } from "@solana/web3.js";
 import { claimFaucet, recordFaucet, releaseFaucet } from "@/lib/server/users";
 import { currentUser } from "@/lib/server/session";
@@ -71,7 +72,7 @@ export async function POST(req: Request) {
     }
   } catch (e) {
     const code = e instanceof ChainError ? e.code : "faucet_failed";
-    console.error("faucet", e);
+    logServerError("api/faucet", e, { route: "/api/faucet" });
     return NextResponse.json({ error: code }, { status: 502 });
   }
 }

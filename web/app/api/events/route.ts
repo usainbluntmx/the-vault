@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { currentUser } from "@/lib/server/session";
 import { EVENT_NAMES, recordEvent } from "@/lib/server/events";
 import { clientIp, rateLimit } from "@/lib/server/guard";
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
     await recordEvent(name, user?.id ?? null, props);
     return NextResponse.json({ ok: true });
   } catch (e) {
-    console.error("events", e);
+    logServerError("api/events", e, { route: "/api/events" });
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }

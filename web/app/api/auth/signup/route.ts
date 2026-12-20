@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { createSession, createUser, isEmail, recordFaucet } from "@/lib/server/users";
 import { setSessionCookie } from "@/lib/server/session";
 import { ChainError, faucetFunding } from "@/lib/server/chain";
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
       }
     } catch (e) {
       faucetErr = e instanceof ChainError ? e.code : "faucet_failed";
-      console.error("faucet", e);
+      logServerError("api/auth/signup faucet", e);
     }
 
     const token = await createSession(user.id);
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
       { status: 201 },
     );
   } catch (e) {
-    console.error("signup", e);
+    logServerError("api/auth/signup", e, { route: "/api/auth/signup" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

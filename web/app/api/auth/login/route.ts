@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { createSession, login } from "@/lib/server/users";
 import { setSessionCookie } from "@/lib/server/session";
 import { MAX_PASSWORD, clientIp, rateLimit } from "@/lib/server/guard";
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
     await setSessionCookie(token);
     return NextResponse.json({ address: user.wallet });
   } catch (e) {
-    console.error("login", e);
+    logServerError("api/auth/login", e, { route: "/api/auth/login" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

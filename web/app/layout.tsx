@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Space_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import { PwaBoot } from "@/components/PWA";
+import ErrorBoundary, { ErrorWatch } from "@/components/ErrorBoundary";
 import "./globals.css";
 
 const display = Space_Grotesk({
@@ -64,7 +65,8 @@ export default function RootLayout({
     <html lang="en">
       <body className={`${display.variable} ${mono.variable}`}>
         <PwaBoot />
-        {children}
+        <ErrorWatch />
+        <ErrorBoundary>{children}</ErrorBoundary>
       </body>
     </html>
   );

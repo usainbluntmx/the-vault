@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { PublicKey } from "@solana/web3.js";
 import { currentUser } from "@/lib/server/session";
-import { ChainError, progressFor, startRun, userKeypair } from "@/lib/server/chain";
-import { addRunStats, claimRunSpent, recordRunStart } from "@/lib/server/users";
+import { ChainError, prepareStartRun, progressFor, startRun, userKeypair } from "@/lib/server/chain";
+import {
+  addRunStats,
+  claimRunSpent,
+  recordRunStart,
+} from "@/lib/server/users";
 import { baseConnection } from "@/lib/program";
 import { clientIp, rateLimit } from "@/lib/server/guard";
 import {
@@ -40,7 +45,8 @@ export async function POST(req: Request) {
     if (sessionPubkey.toBase58() === user.wallet) {
       return NextResponse.json({ error: "bad_session" }, { status: 400 });
     }
-    const player = userKeypair(user.secret_enc);
+    const external = !user.custodial;
+    const playerPubkey = new PublicKey(user.wallet);
 
     let custom: CustomConfig | undefined;
     const neededEntry = vault.custom ? undefined : vault.entryLamports;
@@ -63,29 +69,48 @@ export async function POST(req: Request) {
       custom = { leverage, durationSecs, entryLamports };
     }
     if (vault.requires != null) {
-      const prog = await progressFor(player.publicKey);
+      const prog = await progressFor(playerPubkey);
       if (!prog || ((prog.cleared >> vault.requires) & 1) !== 1) {
         return NextResponse.json({ error: "locked" }, { status: 403 });
       }
     }
     const entryNeeded = custom ? custom.entryLamports : (neededEntry as number);
     const balance = await baseConnection()
-      .getBalance(player.publicKey)
+      .getBalance(playerPubkey)
       .catch(() => 0);
     if (balance < entryNeeded + 5_000_000) {
       return NextResponse.json({ error: "low_balance" }, { status: 400 });
     }
 
     const entryLamports = custom ? custom.entryLamports : vault.entryLamports;
+
+    // External wallet: the server builds the tx, the browser signs it, then
+    // `/api/run/confirm` waits for the delegation. No key is ever custodied.
+    if (external) {
+      const prepared = await prepareStartRun({
+        player: playerPubkey,
+        vaultId,
+        sessionPubkey,
+        custom,
+        privateVault: Boolean(vault.privateRun),
+        onPrepared: async (n) => {
+          await recordRunStart(user.id, n.toString()).catch((e) => logServerError("api/run/start record", e));
+        },
+      });
+      return NextResponse.json({ ...prepared, unsigned: prepared.tx, external: true, feed: vault.asset });
+    }
+
+    const player = userKeypair(user.secret_enc as string);
     const result = await startRun({
       player,
       vaultId,
       sessionPubkey,
       custom,
+      privateVault: Boolean(vault.privateRun),
       // Both hooks fire around the tx itself, so a delegation timeout leaves
       // the run registered (sweepable) and the entry booked as spent.
       onPrepared: async (n) => {
-        await recordRunStart(user.id, n.toString()).catch((e) => console.error("run record", e));
+        await recordRunStart(user.id, n.toString()).catch((e) => logServerError("api/run/start record", e));
       },
       onSent: async (n) => {
         try {
@@ -93,7 +118,7 @@ export async function POST(req: Request) {
             await addRunStats(user.id, 0, entryLamports);
           }
         } catch (e) {
-          console.error("stats", e);
+          logServerError("api/run/start stats", e);
         }
       },
     });
@@ -102,7 +127,7 @@ export async function POST(req: Request) {
     if (e instanceof ChainError) {
       return NextResponse.json({ error: e.code, message: e.message }, { status: 400 });
     }
-    console.error("run/start", e);
+    logServerError("api/run/start", e, { route: "/api/run/start" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

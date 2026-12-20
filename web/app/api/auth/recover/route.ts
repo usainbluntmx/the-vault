@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { createSession, resetWithRecovery } from "@/lib/server/users";
 import { setSessionCookie } from "@/lib/server/session";
 import { MAX_PASSWORD, clientIp, rateLimit } from "@/lib/server/guard";
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
     await setSessionCookie(token);
     return NextResponse.json({ address: out.user.wallet, recoveryCode: out.recoveryCode });
   } catch (e) {
-    console.error("recover", e);
+    logServerError("api/auth/recover", e, { route: "/api/auth/recover" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

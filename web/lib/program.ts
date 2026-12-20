@@ -1,6 +1,7 @@
 import * as anchor from "@anchor-lang/core";
 import { Connection, PublicKey, Transaction } from "@solana/web3.js";
 import idlJson from "./idl/the_vault.json";
+import { TEE_ENDPOINT, TEE_VALIDATOR } from "./tee";
 export { clearsVault, payoutLamports } from "./settle-math";
 
 /**
@@ -128,7 +129,15 @@ export async function getDelegationStatus(account: PublicKey): Promise<Delegatio
     }),
   });
   const body = (await res.json()) as { result?: DelegationStatus; error?: { message: string } };
-  if (body.error) throw new Error(body.error.message);
+  if (body.error) {
+    // A private run is delegated to the TEE validator, which the router does
+    // not resolve into an fqdn ("delegated to unknown ER node: MTEW…"). It is
+    // still delegated: the endpoint is the documented TEE rollup.
+    if (body.error.message.includes("unknown ER node") && body.error.message.includes(TEE_VALIDATOR.toBase58())) {
+      return { isDelegated: true, fqdn: TEE_ENDPOINT };
+    }
+    throw new Error(body.error.message);
+  }
   return body.result ?? { isDelegated: false };
 }
 

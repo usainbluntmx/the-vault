@@ -21,6 +21,13 @@ use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke_signed;
 use anchor_lang::solana_program::system_instruction;
 use anchor_lang::system_program::{self, Transfer};
+use ephemeral_rollups_sdk::access_control::{
+    instructions::CreateEphemeralPermissionCpi,
+    structs::{
+        EphemeralMembersArgs, EphemeralPermission, Member, PERMISSION_SEED, TX_BALANCES_FLAG,
+        TX_LOGS_FLAG, TX_MESSAGE_FLAG,
+    },
+};
 use ephemeral_rollups_sdk::anchor::{commit, delegate, ephemeral};
 use ephemeral_rollups_sdk::cpi::DelegateConfig;
 use ephemeral_rollups_sdk::ephem::MagicIntentBundleBuilder;
@@ -78,6 +85,13 @@ pub struct Settled {
     pub bonus: u64,
     pub equity: i64,
     pub cleared: bool,
+}
+
+/// Emitted on the private rollup when the run's EphemeralPermission is created.
+#[event]
+pub struct PermissionSet {
+    pub run: Pubkey,
+    pub private: bool,
 }
 
 #[ephemeral]
@@ -235,6 +249,13 @@ pub mod the_vault {
                 >= house_reserve(vault.entry_fee, vault.payout_cap_bps)?,
             VaultError::HouseUnderfunded
         );
+        // Private runs pay the EphemeralPermission rent from the run PDA later.
+        fund_permission(
+            &ctx.accounts.player.to_account_info(),
+            &ctx.accounts.run.to_account_info(),
+            &ctx.accounts.system_program.to_account_info(),
+            vault.modifiers,
+        )?;
 
         let now = Clock::get()?.unix_timestamp;
         let run = &mut ctx.accounts.run;
@@ -340,6 +361,12 @@ pub mod the_vault {
                 >= house_reserve(entry_fee, vault.payout_cap_bps)?,
             VaultError::HouseUnderfunded
         );
+        fund_permission(
+            &ctx.accounts.player.to_account_info(),
+            &ctx.accounts.run.to_account_info(),
+            &ctx.accounts.system_program.to_account_info(),
+            vault.modifiers,
+        )?;
 
         let now = Clock::get()?.unix_timestamp;
         let run = &mut ctx.accounts.run;
@@ -392,6 +419,74 @@ pub mod the_vault {
                 ..Default::default()
             },
         )?;
+        Ok(())
+    }
+
+    /// ER (private rollup). Create the run's `EphemeralPermission` with
+    /// `is_private = true`: from here on only the members (session key, player
+    /// and the pinned faucet recovery key) can read the run through the TEE
+    /// ingress. The run PDA pays the rent it was pre-funded with and signs by
+    /// seeds. Idempotent: a second call is a no-op.
+    pub fn init_permission(ctx: Context<PermissionCtx>, _nonce: u64) -> Result<()> {
+        require!(
+            ctx.accounts.run.modifiers & M_PRIVATE != 0,
+            VaultError::InvalidParam
+        );
+        let run_key = ctx.accounts.run.key();
+        let (expected, _) = Pubkey::find_program_address(
+            &[PERMISSION_SEED, run_key.as_ref()],
+            &ephemeral_rollups_sdk::consts::PERMISSION_PROGRAM_ID,
+        );
+        require_keys_eq!(
+            ctx.accounts.permission.key(),
+            expected,
+            VaultError::InvalidParam
+        );
+        if ctx.accounts.permission.lamports() > 0 {
+            return Ok(());
+        }
+
+        let flags = TX_LOGS_FLAG | TX_MESSAGE_FLAG | TX_BALANCES_FLAG;
+        let members = vec![
+            Member {
+                flags,
+                pubkey: ctx.accounts.run.session,
+            },
+            Member {
+                flags,
+                pubkey: ctx.accounts.run.player,
+            },
+            Member {
+                flags,
+                pubkey: FAUCET,
+            },
+        ];
+        let nonce_bytes = _nonce.to_le_bytes();
+        let bump = [ctx.accounts.run.bump];
+        let signers: [&[u8]; 4] = [
+            RUN_SEED,
+            ctx.accounts.run.player.as_ref(),
+            nonce_bytes.as_ref(),
+            &bump,
+        ];
+        CreateEphemeralPermissionCpi {
+            payer: ctx.accounts.run.to_account_info(),
+            permissioned_account: ctx.accounts.run.to_account_info(),
+            permission: ctx.accounts.permission.to_account_info(),
+            vault: ctx.accounts.ephemeral_vault.to_account_info(),
+            magic_program: ctx.accounts.magic_program.to_account_info(),
+            permission_program: ctx.accounts.permission_program.to_account_info(),
+            args: EphemeralMembersArgs {
+                is_private: true,
+                members,
+            },
+        }
+        .invoke_signed(&[&signers])?;
+
+        emit!(PermissionSet {
+            run: run_key,
+            private: true,
+        });
         Ok(())
     }
 
@@ -739,6 +834,33 @@ fn house_reserve(entry_fee: u64, payout_cap_bps: u16) -> Result<u64> {
     Ok(total as u64)
 }
 
+/// Pre-funds the run PDA with the rent its EphemeralPermission will pay on the
+/// private rollup. Only private vaults (`M_PRIVATE`); the other five stay
+/// untouched (no extra lamports, same tests).
+fn fund_permission<'a>(
+    from: &AccountInfo<'a>,
+    run: &AccountInfo<'a>,
+    system_program: &AccountInfo<'a>,
+    modifiers: u8,
+) -> Result<()> {
+    if modifiers & M_PRIVATE == 0 {
+        return Ok(());
+    }
+    let rent = ephemeral_rollups_sdk::ephemeral_accounts::rent(
+        EphemeralPermission::size_of(PERMISSION_MEMBERS) as u32,
+    );
+    system_program::transfer(
+        CpiContext::new(
+            system_program.key(),
+            Transfer {
+                from: from.clone(),
+                to: run.clone(),
+            },
+        ),
+        rent,
+    )
+}
+
 /* ------------------------------------------------------------------ contexts */
 
 #[derive(Accounts)]
@@ -838,6 +960,34 @@ pub struct DelegateRun<'info> {
     /// CHECK: the run PDA, delegated in place
     #[account(mut, del)]
     pub run: UncheckedAccount<'info>,
+}
+
+/// ER (private rollup). Creates the run's `EphemeralPermission`. The run PDA
+/// is the payer and the permission authority (it signs by seeds), so the
+/// permission's rent comes out of the lamports `start_run` pre-funded.
+#[derive(Accounts)]
+#[instruction(nonce: u64)]
+pub struct PermissionCtx<'info> {
+    pub session: Signer<'info>,
+    #[account(
+        mut,
+        seeds = [RUN_SEED, run.player.as_ref(), nonce.to_le_bytes().as_ref()],
+        bump = run.bump,
+        constraint = session.key() == run.session @ VaultError::WrongSession
+    )]
+    pub run: Box<Account<'info, Run>>,
+    /// CHECK: EphemeralPermission PDA of the run, created on the private rollup
+    #[account(mut)]
+    pub permission: UncheckedAccount<'info>,
+    /// CHECK: MagicBlock ephemeral vault (collects ephemeral rent)
+    #[account(mut, address = ephemeral_rollups_sdk::consts::EPHEMERAL_VAULT_ID)]
+    pub ephemeral_vault: UncheckedAccount<'info>,
+    /// CHECK: MagicBlock magic program
+    #[account(address = ephemeral_rollups_sdk::consts::MAGIC_PROGRAM_ID)]
+    pub magic_program: UncheckedAccount<'info>,
+    /// CHECK: MagicBlock permission program
+    #[account(address = ephemeral_rollups_sdk::consts::PERMISSION_PROGRAM_ID)]
+    pub permission_program: UncheckedAccount<'info>,
 }
 
 /// Shared ER trading context. `session` is deliberately NOT writable: it is a

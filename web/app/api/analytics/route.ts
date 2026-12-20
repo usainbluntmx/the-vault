@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { timingSafeEqual } from "node:crypto";
 import { sha256Hex } from "@/lib/server/crypto";
 import { analyticsSummary } from "@/lib/server/events";
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
     const summary = await analyticsSummary();
     return NextResponse.json(summary);
   } catch (e) {
-    console.error("analytics", e);
+    logServerError("api/analytics", e, { route: "/api/analytics" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

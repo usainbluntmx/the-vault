@@ -25,7 +25,7 @@ anchor-lang = { version = "=1.0.2", features = ["init-if-needed"] }
 # Pinned to match anchor-lang: a caret resolution pulls anchor-syn 1.2.x, whose
 # generated code references system_program items that 1.0.2 does not export.
 anchor-syn = "=1.0.2"
-ephemeral-rollups-sdk = { version = "0.16.2", features = ["anchor"] }
+ephemeral-rollups-sdk = { version = "0.16.2", features = ["anchor", "access-control"] }
 
 [dev-dependencies]
 litesvm = "0.10.0"

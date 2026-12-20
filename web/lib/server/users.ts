@@ -4,7 +4,7 @@ import {
   type UserRow,
 } from "./db";
 import { encryptSecret, hashPassword, sha256Hex, verifyPassword } from "./crypto";
-import { Keypair } from "@solana/web3.js";
+import { Keypair, PublicKey } from "@solana/web3.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
 const SESSION_DAYS = 30;
@@ -43,9 +43,30 @@ export async function createUser(emailRaw: string, password: string): Promise<Ne
   const rows = await sql<UserRow[]>`
     insert into vault_users (email, password_hash, recovery_hash, wallet, secret_enc)
     values (${email}, ${passwordHash}, ${recoveryHash(recoveryCode)}, ${keypair.publicKey.toBase58()}, ${enc})
-    returning id, email, password_hash, wallet, secret_enc, faucet_sig, faucet_at, upfront_lamports, banked, spent, runs, created_at
+    returning id, email, password_hash, wallet, secret_enc, custodial, faucet_sig, faucet_at, upfront_lamports, banked, spent, runs, created_at
   `;
   return { user: rows[0], keypair, recoveryCode };
+}
+
+/**
+ * Find or create the account for an external wallet (Phantom/Solflare). No
+ * email, no password, no server-held key: the user signs every transaction.
+ */
+export async function walletUser(walletRaw: string): Promise<UserRow> {
+  await ensureSchema();
+  const wallet = new PublicKey(walletRaw).toBase58();
+  const sql = db();
+  await sql`
+    insert into vault_users (email, password_hash, wallet, secret_enc, custodial)
+    values (null, null, ${wallet}, null, false)
+    on conflict (wallet) do nothing
+  `;
+  const rows = await sql<UserRow[]>`
+    select id, email, password_hash, wallet, secret_enc, custodial, faucet_sig, faucet_at,
+           upfront_lamports, banked, spent, runs, created_at
+    from vault_users where wallet = ${wallet} limit 1
+  `;
+  return rows[0];
 }
 
 /**
@@ -64,7 +85,7 @@ export async function resetWithRecovery(
   if (normalized.length !== 12) return null;
   const sql = db();
   const rows = await sql<UserRow[]>`
-    select id, email, password_hash, recovery_hash, wallet, secret_enc, faucet_sig, faucet_at,
+    select id, email, password_hash, recovery_hash, wallet, secret_enc, custodial, faucet_sig, faucet_at,
            upfront_lamports, banked, spent, runs, created_at
     from vault_users where email = ${email} limit 1
   `;
@@ -100,11 +121,11 @@ export async function login(emailRaw: string, password: string): Promise<UserRow
   const email = emailRaw.trim().toLowerCase();
   const sql = db();
   const rows = await sql<UserRow[]>`
-    select id, email, password_hash, wallet, secret_enc, faucet_sig, faucet_at, upfront_lamports, banked, spent, runs, created_at
+    select id, email, password_hash, wallet, secret_enc, custodial, faucet_sig, faucet_at, upfront_lamports, banked, spent, runs, created_at
     from vault_users where email = ${email} limit 1
   `;
   const user = rows[0];
-  if (!user || !(await verifyPassword(password, user.password_hash))) return null;
+  if (!user || !user.password_hash || !(await verifyPassword(password, user.password_hash))) return null;
   return user;
 }
 
@@ -347,7 +368,7 @@ export async function userFromToken(token: string): Promise<UserRow | null> {
   await ensureSchema();
   const sql = db();
   const rows = await sql<UserRow[]>`
-    select u.id, u.email, u.password_hash, u.wallet, u.secret_enc, u.faucet_sig, u.faucet_at, u.upfront_lamports, u.banked, u.spent, u.runs, u.created_at
+    select u.id, u.email, u.password_hash, u.wallet, u.secret_enc, u.custodial, u.faucet_sig, u.faucet_at, u.upfront_lamports, u.banked, u.spent, u.runs, u.created_at
     from vault_sessions s
     join vault_users u on u.id = s.user_id
     where s.token_hash = ${sha256Hex(token)} and s.expires_at > now()

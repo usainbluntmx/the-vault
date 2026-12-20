@@ -41,6 +41,17 @@ pub const M_HIDDEN_LOOT: u8 = 1 << 0;
 pub const M_HOLD_DRAIN: u8 = 1 << 1;
 /// CUSTOM: the player picks leverage, entry fee and clock length at start_run_custom.
 pub const M_CUSTOM: u8 = 1 << 2;
+/// PRIVATE: the run is delegated to the Private Ephemeral Rollup (TEE) and its
+/// EphemeralPermission makes it readable only by its members.
+pub const M_PRIVATE: u8 = 1 << 3;
+
+/// MagicBlock TEE validator (same identity on devnet and mainnet).
+pub const TEE_VALIDATOR: Pubkey = pubkey!("MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo");
+
+/// Members of a private run's EphemeralPermission: the session key (trades and
+/// reads from the browser), the player (owner) and the pinned faucet wallet
+/// (operator recovery, so an abandoned private run can still be locked down).
+pub const PERMISSION_MEMBERS: usize = 3;
 
 /// Maximum accepted age of an oracle update, in seconds. The oracle pushes
 /// every 50-200 ms inside the ER, so a 10 s window already means "the pusher

@@ -25,7 +25,9 @@ export type Me = {
   balance?: number;
   funded?: boolean;
   faucetAt?: string | null;
-  email?: string;
+  email?: string | null;
+  /** true = Phantom/Solflare account: the user signs, the server holds no key. */
+  external?: boolean;
   stats?: { banked: number; spent: number; runs: number };
   progress?: { best: number[]; cleared: number; runs: number };
 };

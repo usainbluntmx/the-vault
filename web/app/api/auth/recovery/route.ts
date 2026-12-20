@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logServerError } from "@/lib/server/errors";
 import { currentUser } from "@/lib/server/session";
 import { rotateRecovery } from "@/lib/server/users";
 import { rateLimit } from "@/lib/server/guard";
@@ -18,13 +19,13 @@ export async function POST(req: Request) {
     }
     const body = (await req.json().catch(() => null)) as { password?: unknown } | null;
     const password = typeof body?.password === "string" ? body.password : "";
-    if (!password || !(await verifyPassword(password, user.password_hash))) {
+    if (!password || !user.password_hash || !(await verifyPassword(password, user.password_hash))) {
       return NextResponse.json({ error: "bad_credentials" }, { status: 401 });
     }
     const recoveryCode = await rotateRecovery(user.id);
     return NextResponse.json({ recoveryCode });
   } catch (e) {
-    console.error("recovery", e);
+    logServerError("api/auth/recovery", e, { route: "/api/auth/recovery" });
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }
