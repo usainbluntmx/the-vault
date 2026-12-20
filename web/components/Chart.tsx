@@ -130,9 +130,12 @@ function Chart({ samples, entry = 0, side = 0, asset }: Props) {
       } else {
         for (let i = 0; i < lastIdx; i++) {
           const d = data[i].p - disp[i];
-          disp[i] = Math.abs(d) < Math.abs(data[i].p) * 1e-5 ? data[i].p : disp[i] + d * 0.22;
+          disp[i] = Math.abs(d) < Math.abs(data[i].p) * 1e-5 ? data[i].p : disp[i] + d * 0.3;
         }
-        velRef.current = (velRef.current + (data[lastIdx].p - disp[lastIdx]) * 0.055) * 0.86;
+        // Head spring: settles within ±5 % in ~350 ms (was ~570 ms) and keeps
+        // a smaller overshoot (~20 % vs ~33 %), so the ripple stays but the
+        // head no longer trails a 1 Hz tick by half a second.
+        velRef.current = (velRef.current + (data[lastIdx].p - disp[lastIdx]) * 0.065) * 0.8;
         disp[lastIdx] += velRef.current;
       }
 

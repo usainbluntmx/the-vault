@@ -60,7 +60,9 @@ function useSmoothValue(target: number) {
       const c = cur.current;
       const eps = Math.max(0.005, Math.abs(t) * 1e-5);
       if (Math.abs(t - c) > eps) {
-        cur.current = c + (t - c) * 0.16;
+        // 0.32/frame at 60 fps → ~95 % of the move in ~135 ms (was 0.16: ~290 ms),
+        // still a glide between 1 Hz feed ticks without feeling delayed.
+        cur.current = c + (t - c) * 0.32;
         setShown(cur.current);
       }
       raf = requestAnimationFrame(tick);

@@ -119,6 +119,10 @@ docker-compose.yml    web + postgres, Traefik labels for Dokploy
   state write and the magic-program CPI in the same instruction with
   `ExternalAccountDataModified`); `settle` on base pays from the house and
   writes `PlayerProgress`.
+- **Price on screen:** during a run the client polls the run's rollup feed
+  account every 140 ms at a fixed rate (the feed itself updates at 1 Hz), so a
+  new print lands on screen ~0.2 s (public ER) to ~0.36 s (TEE) after its
+  `publish_time`; the number and chart glide to it in ~135–350 ms.
 - **The entry is the stake.** Runs keep equity in credits where `1,000 = the
   entry`: it starts at the entry and moves with the price at the vault's
   leverage. Extract pays `stake ± PnL` (equity ÷ 1,000 × entry, capped by the

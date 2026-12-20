@@ -141,7 +141,12 @@ function useLivePrice(
     let alive = true;
     let last = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // The on-chain feed updates once per second and lands ~150 ms after its
+    // publish_time; the poll only needs to be fast enough not to add a visible
+    // delay on top (140 ms fixed-rate ≈ 70 ms average wait).
+    const interval = fast ? 140 : 2500;
     const tick = async () => {
+      const started = Date.now();
       const { readLivePrice } = await rc();
       const p = await readLivePrice(asset, erUrl).catch(() => null);
       if (alive && p && p > 0 && p !== last) {
@@ -149,8 +154,10 @@ function useLivePrice(
         setPrice(p);
         setSamples((s) => [...s.slice(-420), { t: Date.now(), p }]);
       }
-      // Chained timeout: the next poll only starts after this one settles.
-      if (alive) timer = setTimeout(tick, fast ? 420 : 2500);
+      // Chained timeout at a fixed rate: subtract the read's own duration so
+      // a slow round trip does not stretch the period (and never poll faster
+      // than the read itself when the endpoint is slow).
+      if (alive) timer = setTimeout(tick, Math.max(0, interval - (Date.now() - started)));
     };
     tick();
     return () => {
