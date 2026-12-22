@@ -2957,3 +2957,159 @@ button {
   color: var(--acid);
   text-align: center;
 }
+
+/* ---------------------- feedback pass: clarity + chart -------------------- */
+
+/* Landing: thinner page, install guide collapsed. */
+.landing {
+  gap: 52px;
+}
+.l-vault {
+  padding: 12px 4px;
+}
+.l-tech-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+}
+.l-tech-strip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.l-tech-strip span::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--acid);
+  opacity: 0.8;
+}
+.l-install {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.l-install summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+.l-install summary::-webkit-details-marker {
+  display: none;
+}
+.l-install summary::after {
+  content: "+";
+  margin-left: auto;
+  color: var(--acid);
+  font-size: 15px;
+}
+.l-install[open] summary::after {
+  content: "−";
+}
+.l-install[open] summary {
+  color: var(--ink);
+}
+.l-install .l-pwa-card {
+  padding: 14px 16px;
+}
+.l-install .l-pwa-card ol {
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .landing {
+    gap: 40px;
+  }
+  .l-title {
+    font-size: clamp(38px, 12vw, 64px);
+  }
+  .l-sub {
+    font-size: 16px;
+    margin-top: 18px;
+  }
+  .l-cta-row {
+    margin-top: 22px;
+  }
+}
+
+/* Chart: source pill, waiting state, axis drawn on canvas. */
+.chart-src {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(5, 7, 12, 0.66);
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  pointer-events: none;
+}
+.chart-wait {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  pointer-events: none;
+}
+
+/* Run: order cost flash next to the clock + first-order hint. */
+.run-cost-flash {
+  color: var(--alarm);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  animation: costFlash 0.9s ease-out both;
+}
+@keyframes costFlash {
+  0% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-9px);
+  }
+}
+.run-hint {
+  align-self: center;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+}
+
+/* Guide: devnet/reality status line. */
+.guide-status {
+  margin: 0 0 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--acid);
+  font-size: 10px;
+  line-height: 1.6;
+  letter-spacing: 0.12em;
+}

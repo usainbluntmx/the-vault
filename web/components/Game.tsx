@@ -128,11 +128,16 @@ function useLivePrice(
   const [price, setPrice] = useState(0);
   const [samples, setSamples] = useState<PriceSample[]>([]);
   const lastEpoch = useRef(epoch);
+  const lastSeen = useRef(0);
 
+  // New run: keep one seed point with the live print we already have so the
+  // chart never opens blank while the first rollup read lands (the run clock
+  // is already ticking by then).
   useEffect(() => {
     if (lastEpoch.current !== epoch) {
       lastEpoch.current = epoch;
-      setSamples([]);
+      const p = lastSeen.current;
+      setSamples(p > 0 ? [{ t: Date.now(), p }] : []);
     }
   }, [epoch]);
 
@@ -151,6 +156,7 @@ function useLivePrice(
       const p = await readLivePrice(asset, erUrl).catch(() => null);
       if (alive && p && p > 0 && p !== last) {
         last = p;
+        lastSeen.current = p;
         setPrice(p);
         setSamples((s) => [...s.slice(-420), { t: Date.now(), p }]);
       }
@@ -254,11 +260,14 @@ export default function Game() {
       ? "SOL"
       : screen.vault.asset;
   const inRun = screen.kind === "run" || screen.kind === "practice";
+  // Warm the live feed on the vault door too, so the run opens with a price
+  // already on screen instead of a blank chart and a ticking clock.
+  const feedOn = inRun || screen.kind === "door";
   const { price, samples } = useLivePrice(
     asset,
     inRun,
     epoch,
-    inRun,
+    feedOn,
     screen.kind === "run" ? screen.ctx.erUrl : undefined,
   );
   priceRef.current = price || (screen.kind === "run" ? screen.ctx.entryPrice : 0);

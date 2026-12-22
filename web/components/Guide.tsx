@@ -36,6 +36,9 @@ export default function Guide({ open, onClose }: Props) {
         </header>
 
         <div className="guide-body">
+        <p className="guide-status mono">
+          LIVE ON SOLANA DEVNET · REAL ON-CHAIN RUNS · TEST SOL ONLY, NO REAL MONEY · PRACTICE HAS NO STAKE
+        </p>
         <ol className="guide-steps">
           {STEPS.map((s, i) => (
             <li key={s.n} className="guide-step" style={{ animationDelay: `${0.06 + i * 0.05}s` }}>

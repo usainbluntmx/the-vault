@@ -195,7 +195,9 @@ export default function ResultScreen({
                 : "SHARE RESULT"}
       </button>
 
-      <p className="fine">{best > 0 ? `BEST ${formatPnl(pnlOfEquity(best))}` : "DEVNET · TEST FUNDS"}</p>
+      <p className="fine">
+        {best > 0 ? `BEST ${formatPnl(pnlOfEquity(best))} · DEVNET · TEST SOL` : "DEVNET · TEST SOL"}
+      </p>
     </main>
   );
 }

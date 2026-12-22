@@ -16,6 +16,8 @@ type Props = {
   inProfit?: boolean | null;
   /** Asset ticker shown on the chart (SOL, BTC, ETH). */
   asset?: string;
+  /** Practice run: same live feed, no SOL at stake. */
+  practice?: boolean;
 };
 
 type Point = { x: number; y: number };
@@ -28,6 +30,13 @@ type Trail = {
 
 /** Visible time window of the chart; older samples scroll off the left edge. */
 const WINDOW_MS = 24_000;
+/** Right gutter reserved for y-axis prices and the live price pill. */
+const PAD_R = 52;
+/** Top band for the LIVE / source pills. */
+const PAD_T = 30;
+/** Bottom band for the time axis. */
+const PAD_B = 18;
+const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 /** Catmull-Rom through the points, emitted as cubic beziers. */
 function trace(path: Trail, pts: Point[]) {
@@ -48,7 +57,7 @@ function trace(path: Trail, pts: Point[]) {
   }
 }
 
-function Chart({ samples, entry = 0, side = 0, inProfit, asset }: Props) {
+function Chart({ samples, entry = 0, side = 0, inProfit, asset, practice }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dataRef = useRef<PriceSample[]>(samples);
@@ -150,7 +159,10 @@ function Chart({ samples, entry = 0, side = 0, inProfit, asset }: Props) {
       const now = Date.now();
       // Grow the window from 9s to WINDOW_MS so a fresh run fills the chart, then scrolls.
       const span = Math.max(9_000, Math.min(WINDOW_MS, now - data[0].t + 800));
-      const plotW = Math.max(1, w - 6);
+      // The plot leaves a right gutter for the price axis and the live pill so
+      // the labels never sit on top of the line.
+      const plotW = Math.max(1, w - PAD_R);
+      const plotH = Math.max(1, h - PAD_T - PAD_B);
       const raw = data
         .map((s, i) => ({
           x: plotW - ((now - s.t) / span) * plotW,
@@ -180,27 +192,50 @@ function Chart({ samples, entry = 0, side = 0, inProfit, asset }: Props) {
         sc.hi += (tHi - sc.hi) * 0.1;
       }
       const range = sc.hi - sc.lo || 1;
-      const yOf = (p: number) => h - ((p - sc.lo) / range) * h;
+      const yOf = (p: number) => PAD_T + (1 - (p - sc.lo) / range) * plotH;
       const pts: Point[] = raw.map((q) => ({
         x: Math.min(plotW, Math.max(0, q.x)),
         y: yOf(q.p),
       }));
 
-      // Grid
+      // Grid + price axis: the scale is auto-fitted to the window, so the y
+      // labels are what tells the player a 0.1 % move is filling the screen.
       ctx.save();
       ctx.strokeStyle = lineColor;
       ctx.globalAlpha = 0.55;
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 8]);
       for (const r of [0.25, 0.5, 0.75]) {
+        const gy = PAD_T + plotH * r;
         ctx.beginPath();
-        ctx.moveTo(0, h * r);
-        ctx.lineTo(w, h * r);
+        ctx.moveTo(0, gy);
+        ctx.lineTo(plotW, gy);
         ctx.stroke();
       }
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = muted;
+      ctx.font = `500 9px ${MONO}`;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      for (const frac of [0.08, 0.5, 0.92]) {
+        const gy = PAD_T + plotH * frac;
+        const val = sc.hi - ((gy - PAD_T) / plotH) * range;
+        ctx.fillText(val.toFixed(2), w - 7, gy);
+      }
+      // Time axis: left = oldest visible sample, right = now.
+      ctx.textBaseline = "alphabetic";
+      ctx.globalAlpha = 0.55;
+      ctx.font = `500 9px ${MONO}`;
+      ctx.textAlign = "left";
+      ctx.fillText(`−${Math.round(span / 1000)}s`, 2, h - 5);
+      ctx.textAlign = "center";
+      ctx.fillText(`−${Math.round(span / 2000)}s`, plotW / 2, h - 5);
+      ctx.textAlign = "right";
+      ctx.fillText("NOW", plotW - 2, h - 5);
       ctx.restore();
 
-      // Entry line
+      // Entry line (label on the left, price pill on the right).
       if (entry > 0) {
         const ey = yOf(entry);
         ctx.save();
@@ -210,14 +245,16 @@ function Chart({ samples, entry = 0, side = 0, inProfit, asset }: Props) {
         ctx.setLineDash([4, 5]);
         ctx.beginPath();
         ctx.moveTo(0, ey);
-        ctx.lineTo(w, ey);
+        ctx.lineTo(plotW, ey);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.globalAlpha = 1;
         ctx.fillStyle = muted;
-        ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.textAlign = "right";
-        ctx.fillText(`ENTRY ${entry.toFixed(2)}`, w - 10, Math.min(h - 6, Math.max(12, ey - 6)));
+        ctx.font = `600 10px ${MONO}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+        const ly = Math.min(h - PAD_B - 4, Math.max(PAD_T + 12, ey - 6));
+        ctx.fillText(`ENTRY ${entry.toFixed(2)}`, 8, ly);
         ctx.restore();
       }
 
@@ -225,11 +262,11 @@ function Chart({ samples, entry = 0, side = 0, inProfit, asset }: Props) {
         // Area
         const area = new Path2D();
         trace(area, pts);
-        area.lineTo(pts[pts.length - 1].x, h);
-        area.lineTo(pts[0].x, h);
+        area.lineTo(pts[pts.length - 1].x, PAD_T + plotH);
+        area.lineTo(pts[0].x, PAD_T + plotH);
         area.closePath();
         const breath = reduced ? 0 : Math.sin(performance.now() / 700) * 0.05;
-        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        const grad = ctx.createLinearGradient(0, PAD_T, 0, PAD_T + plotH);
         grad.addColorStop(0, rgbCss(tone, 0.28 + breath));
         grad.addColorStop(1, rgbCss(tone, 0));
         ctx.fillStyle = grad;
@@ -275,6 +312,33 @@ function Chart({ samples, entry = 0, side = 0, inProfit, asset }: Props) {
       ctx.arc(head.x, head.y, 3.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+
+      // Live price pill on the right axis, pinned to the head's row.
+      const lastPrint = data[lastIdx].p;
+      const pillText = lastPrint.toFixed(2);
+      const pillY = Math.min(h - PAD_B - 10, Math.max(PAD_T + 10, head.y));
+      ctx.save();
+      ctx.font = `600 11px ${MONO}`;
+      const tw = ctx.measureText(pillText).width;
+      const bw = Math.min(PAD_R - 6, tw + 14);
+      const bh = 18;
+      const bx = plotW + 4;
+      const by = pillY - bh / 2;
+      ctx.fillStyle = "rgba(6, 10, 16, 0.92)";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") ctx.roundRect(bx, by, bw, bh, 5);
+      else ctx.rect(bx, by, bw, bh);
+      ctx.fill();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = color;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pillText, bx + 6, pillY + 0.5);
+      ctx.restore();
     };
 
     raf = requestAnimationFrame(draw);
@@ -294,12 +358,20 @@ function Chart({ samples, entry = 0, side = 0, inProfit, asset }: Props) {
           {asset} · USD
         </span>
       )}
+      <span className="chart-src mono">
+        {practice ? "PRACTICE · LIVE PRICE" : "LIVE · PYTH LAZER"}
+      </span>
+      {!samples.length && (
+        <span className="chart-wait mono">CONNECTING TO LIVE FEED…</span>
+      )}
       <canvas
         ref={canvasRef}
         className="chart-svg"
         role="img"
         aria-label={
-          last ? `${asset ?? "Price"} price chart, current ${last.toFixed(2)}` : "Price chart"
+          last
+            ? `Live ${asset ?? "price"} USD chart from Pyth Lazer, current ${last.toFixed(2)}`
+            : `Live ${asset ?? "price"} price chart`
         }
       />
     </div>

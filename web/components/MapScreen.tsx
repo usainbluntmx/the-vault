@@ -75,7 +75,7 @@ export default function MapScreen({
           <div className="brand">
             THE <span>VAULT</span>
           </div>
-          <div className="meta">Season 1 · Devnet</div>
+          <div className="meta">Season 1 · Devnet · Test SOL</div>
         </div>
         <WalletChip address={address} lamports={lamports} />
       </header>

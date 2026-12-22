@@ -98,6 +98,16 @@ export default function RunScreen({
   const now = useNow(250) + clockSkew;
   const busy = pending !== null;
   const [askExit, setAskExit] = useState(false);
+  // Flash the clock cost next to the timer every time an order lands so a
+  // sudden drop in the countdown has a visible cause.
+  const [costFlash, setCostFlash] = useState(0);
+  const seenTrades = useRef(run.trades);
+  useEffect(() => {
+    if (run.trades !== seenTrades.current) {
+      seenTrades.current = run.trades;
+      setCostFlash((n) => n + 1);
+    }
+  }, [run.trades]);
 
   const shownPrice = useSmoothValue(price);
   const prevPrice = useRef(price);
@@ -185,8 +195,15 @@ export default function RunScreen({
         </button>
         <div className="run-title">
           <span className="vm-name">{vault.name}</span>
-          <span className="vm-asset mono">{practice ? "PRACTICE" : vault.asset}</span>
+          <span className="vm-asset mono">
+            {practice ? "PRACTICE · NO STAKE" : `LIVE · ${vault.asset}`}
+          </span>
         </div>
+        {costFlash > 0 && (
+          <span key={costFlash} className="run-cost-flash mono" aria-hidden="true">
+            −{vault.cost}s
+          </span>
+        )}
         <div className="run-clock mono" data-danger={pct < 0.25 || undefined}>
           {Math.ceil(left / 1000)}s
         </div>
@@ -198,6 +215,7 @@ export default function RunScreen({
         side={run.side}
         inProfit={inProfit}
         asset={vault.asset}
+        practice={practice}
       />
 
       <section className="readout">
@@ -221,7 +239,7 @@ export default function RunScreen({
         </div>
         <div className="readout-right">
           <span key={price} className={`price mono ${tickDir}`}>
-            {shownPrice.toFixed(2)}
+            {price > 0 ? shownPrice.toFixed(2) : "—"}
           </span>
           <span className="burn mono">−{vault.cost}s / order</span>
           {practice && typeof botLoot === "number" && (
@@ -259,6 +277,9 @@ export default function RunScreen({
             {/* One fixed leverage per vault: no dial to fiddle with mid-run. */}
             <div className="lev" aria-label="Leverage">
               <span className="chip on">{run.maxLeverage}×</span>
+              {run.trades === 0 && !practice && (
+                <span className="run-hint mono">TAP LONG OR SHORT TO OPEN</span>
+              )}
             </div>
             <div className="sides">
               <button
