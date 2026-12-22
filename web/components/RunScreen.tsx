@@ -196,7 +196,10 @@ export default function RunScreen({
         <div className="run-title">
           <span className="vm-name">{vault.name}</span>
           <span className="vm-asset mono">
-            {practice ? "PRACTICE · NO STAKE" : `LIVE · ${vault.asset}`}
+            {practice ? "PRACTICE" : "LIVE"}
+            <span className="vm-asset-long">
+              {practice ? " · NO STAKE" : ` · ${vault.asset}`}
+            </span>
           </span>
         </div>
         {costFlash > 0 && (

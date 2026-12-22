@@ -3113,3 +3113,67 @@ button {
   line-height: 1.6;
   letter-spacing: 0.12em;
 }
+
+/* ---------------------- feedback pass: small-screen fit ------------------- */
+
+.l-note {
+  margin-top: 14px;
+}
+
+/* Keep the run locked to the viewport on short portrait phones instead of
+   letting the chart flex to 1000+ px and pushing the pad off screen. */
+@media (max-height: 700px) {
+  .run {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .chart {
+    min-height: 90px;
+  }
+}
+
+/* Very short screens (<=460 px tall): fall back to scrolling with a fixed,
+   sane chart height instead of a 2-screen-tall canvas. */
+@media (orientation: portrait) and (max-height: 460px) {
+  .run {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .chart {
+    flex: none;
+    height: 220px;
+    min-height: 220px;
+  }
+}
+
+@media (max-width: 380px) {
+  .vm-name {
+    white-space: nowrap;
+  }
+  .vm-asset-long {
+    display: none;
+  }
+  .vm-asset {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+  .chart-asset {
+    padding: 2px 7px;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+  .chart-src {
+    padding: 2px 6px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+  .run-title {
+    gap: 7px;
+  }
+  .run-top {
+    gap: 10px;
+  }
+}

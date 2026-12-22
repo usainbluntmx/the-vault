@@ -67,7 +67,7 @@ pay from House to run.player, write PlayerProgress, close Run
 - settle (base): `VsxRuSoCaVyNxwhQqGozTmkMqdUbNQRqHNLvcRWZrcfQidnYdfStpY6UvdA6uu8GjT2QGPr7Q5Zr8JofmNVCAd4`
 - base txs are on [explorer.solana.com (devnet)](https://explorer.solana.com/address/99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1?cluster=devnet); ER txs are executed by the MagicBlock validator (the ER endpoint for an account is returned by the router).
 
-**Status (Dec 20, 2026): playable end-to-end on devnet, including a private run on The Fog.** The lifecycle
+**Status (Dec 22, 2026): playable end-to-end on devnet, including a private run on The Fog.** The lifecycle
 `start_run → delegate_run → ER open/close → extract → commit_run → settle` is
 verified on devnet and the payout matches the formula to the lamport; `lockdown`
 pays 0. The web client creates a custodial devnet wallet from email + password
@@ -189,7 +189,7 @@ RUN=<run> NONCE=<u64> node scripts/rescue-run.mts   # lockdown + commit + settle
 
 ```bash
 cd web
-npm test                 # 62 Node unit tests + 23 component tests (vitest + jsdom)
+npm test                 # 62 Node unit tests + 27 component tests (vitest + jsdom)
 npm run test:unit        # Node only: engine parity, extract guard, bot, TEE/PER, routing, wallet, errors
 npm run test:ui          # vitest only: wallet connect UI, Profile/Door/RunScreen rules, ErrorBoundary
 RUN_DEVNET_E2E=1 npm run test:devnet   # real ER + Private ER runs on devnet (~0.04 SOL from E2E_WALLET)
@@ -221,7 +221,8 @@ What the ER / Private ER suites cover:
   to the share card, RunScreen PnL/colour following the raw feed price (a
   sub-half-cent drop flips it at once; readout converges on tiny moves), the
   chart tone (acid in profit, alarm in loss, either side; acid when flat),
-  error boundary reporting.
+  run-screen clarity (first-order hint, `−Ns` clock flash, `—` before the first
+  print, practice marker), error boundary reporting.
 - `tests/devnet/er.test.mts` — public ER on The Till: start+delegate in one tx,
   delegation invariant (the account is owned by the Delegation Program on base
   while it lives on the rollup), open/close/extract on the ER, commit, base
@@ -243,7 +244,7 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
 
 - `lib/vaults.ts` — the campaign table (ids, fees, caps, modifiers).
 - `app/page.tsx` — landing at `/` (hero, 3 steps, vault table from
-  `lib/vaults.ts`, tech strip). The game lives at `/play`; the manifest
+  `lib/vaults.ts`, one-line tech strip, PWA install steps inside a collapsed `details`). The game lives at `/play`; the manifest
   `start_url` points there so an installed PWA boots straight into play.
 - `lib/tee.ts` — Private ER wiring: TEE validator/endpoint, `EphemeralPermission`
   PDA, auth tokens (`getAuthToken`) cached in memory, tokenized TEE URLs.
@@ -293,7 +294,10 @@ cd web && pnpm install && pnpm dev   # http://localhost:3000
   balance, shown on the map top bar and on the vault door.
 - `components/Chart.tsx` — canvas chart: rAF loop, time-based x axis that
   scrolls continuously, per-point easing + spring head (water-like motion),
-  smoothed y scale, entry line with price, asset badge (`SOL · USD`).
+  smoothed y scale, labelled price axis (3 ticks) and time axis (`−24s / −12s / NOW`),
+  entry line labelled on the left, live price pill on the right axis, asset badge
+  (`SOL · USD`) + source pill (`LIVE · PYTH LAZER` / `PRACTICE · LIVE PRICE`), and a
+  `CONNECTING TO LIVE FEED…` state while the first print lands.
 - `globals.css` — screen/stagger entrances, button press and hover feedback,
   price tick flash, result stamp; all disabled under `prefers-reduced-motion`.
 - `lib/game.ts` — the same clock/pnl/payout math the program uses, for display;

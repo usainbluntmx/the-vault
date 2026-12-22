@@ -3,13 +3,13 @@
 **Program:** `the_vault` · `99rXRBwxDR3PLFzWT4AoEM2xsoXEAtL75dgPz7ebU1k1` — **deployed on devnet**
 **Web:** https://the-vault.zerotwolabs.xyz (Dokploy, `docker-compose.yml`, `docs/DEPLOY.md`)
 **Workspace:** `~/work/the-vault` — git initialized Dec 15, 2026
-**Last updated:** Dec 20, 2026
+**Last updated:** Dec 22, 2026
 
 **One-sentence goal:** a solo 90-second run game where every trade costs clock and you must extract before the vault closes; five campaign vaults on a map, one per verb, the last one a boss, plus a custom vault.
 
 ---
 
-## 0. Current state (Dec 20, 2026)
+## 0. Current state (Dec 22, 2026)
 
 Verified on devnet and in production:
 
@@ -24,7 +24,8 @@ Verified on devnet and in production:
 - **Backend:** API `/api/run/{start,extract,settle}`, `/api/leaderboard`, `/api/health` (marks `ok:false` if the house drops below 0.4 SOL, under the 0.351 SOL worst-case reserve + buffer), `/api/auth/*`, `/api/faucet`, `/api/time`; Postgres with `vault_results` and `vault_runs`; abandoned-run sweep; extract guard (`extract-guard`); faucet hardening (per-IP limit, hourly global budget, atomic claims).
 - **Economics:** the entry is the stake; payout = stake ± PnL, capped per vault; first clear of each vault pays a 2× entry bonus (requires at least one order). Entries 0.01–0.05 SOL; fixed leverage 25×–250×. House funded with **4.93 SOL** ahead of judging; `sweep_house` sends net losses to the faucet and keeps a 0.351 SOL program-wide reserve.
 - **Oracle:** Pyth Lazer price read inside the ER; owner, feed address, price > 0 and **freshness ≤ 3 s** checked on chain.
-- **Tests:** 62 Node unit tests + 23 component tests (`npm test` = `node --test` + `vitest`), 9 Rust unit + 36 LiteSVM, plus devnet-gated `npm run test:devnet` (public ER lifecycle and Private ER lifecycle on The Fog) and the manual `e2e-devnet.mts` / `rescue-run.mts`. `tsc --noEmit` and `pnpm build` green. ER/PER coverage: TEE token flow (stub server), router TEE mapping, permission PDA, prefund rent, `init_permission` guards, member vs stranger reads, delegation invariant, hidden-loot HUD, wallet connect UI.
+- **Feedback pass (Dec 22):** landing trimmed to hero + 3 steps + vault table + one-line tech strip (PWA install inside a collapsed `details`, ~1575 px tall on desktop vs 2365 px, 227 visible words vs 395); game states that it is live on devnet with test SOL (`LIVE · SOL` / `PRACTICE · NO STAKE` header, `LIVE · PYTH LAZER` chart pill, status line in HOW IT WORKS, `DEVNET · TEST SOL` on map/result); chart now has a labelled price axis, time axis, entry label on the left, live price pill, and opens seeded with the last live print (the door warms the feed, so no blank chart or `0.00` while the clock ticks); a `−5s` flash by the clock and a first-order hint explain the pacing. Verified in production on 1440, 390 and 320 px.
+- **Tests:** 62 Node unit tests + 27 component tests (`npm test` = `node --test` + `vitest`), 9 Rust unit + 36 LiteSVM, plus devnet-gated `npm run test:devnet` (public ER lifecycle and Private ER lifecycle on The Fog) and the manual `e2e-devnet.mts` / `rescue-run.mts`. `tsc --noEmit` and `pnpm build` green. ER/PER coverage: TEE token flow (stub server), router TEE mapping, permission PDA, prefund rent, `init_permission` guards, member vs stranger reads, delegation invariant, hidden-loot HUD, wallet connect UI.
 
 Not done (see §12): demo video, real-device (iOS/Android) pass. Mainnet is **out of scope** — this is a devnet build.
 
@@ -174,7 +175,8 @@ Full detail in `docs/UI.md`.
 - [x] A complete run in a browser in < 90 s, one wallet, no popup per trade (validated in production: signup / guest, faucet, run, extract, settle, profile/ranks).
 - [x] RUN has no more than 8 words of copy outside numbers.
 - [x] The map shows 5 campaign nodes + Forge + 1 locked.
-- [x] `pnpm build`, `tsc --noEmit` and `npm test` green (62 unit + 23 component tests).
+- [x] `pnpm build`, `tsc --noEmit` and `npm test` green (62 unit + 27 component tests).
+- [x] Landing reads in one viewport: 227 visible words, install steps collapsed; chart has price/time axes, entry label, live source and price pills; run opens with a live print; devnet/test-SOL shown on map, run, guide and result (verified at 1440, 390 and 320 px, Dec 22).
 - [x] Clear probability per vault measured with the simulator and retune applied (see `docs/TUNING.md`).
 - [x] The Fog runs on the Private Ephemeral Rollup: member reads the run, a stranger is blocked, payout ±0 (`per-e2e` probe, Dec 20).
 - [x] Non-custodial wallet connect (Phantom/Solflare) plays a full run with the user's own key.
@@ -298,3 +300,14 @@ Accepted / out of code: daily leaderboard ranks by best equity (volume); Turnsti
 - `Chart` gained `inProfit` (true = acid, false = alarm, null = flat): the line, glow, area gradient, head and the asset-pill dot follow the **open position's own PnL sign** (`side × (price − entry)`), so a LONG under its entry and a SHORT above it both read red; flat keeps the acid look. Colour flips crossfade (0.18/frame ≈ 180 ms) via `lib/chartColor.ts` (`parseHex`, `blendRgb`, `rgbCss`), instant under `prefers-reduced-motion`.
 - `RunScreen` computes `inProfit` from the raw price tick and passes it to `Chart`; `data-tone="profit|loss"` drives the asset dot in CSS.
 - Tests: `tests/components/run-screen-chart-tone.test.tsx` (3: LONG, SHORT, flat) and `lib/__tests__/chartColor.test.ts` (4).
+
+### Last-minute feedback pass (Dec 22)
+
+A developer reviewed the live build and raised three points; all three checked out against the running app and were fixed.
+
+- **Landing was too loaded** (verified: 2365 px tall at 1440 px, 395 words, 5 sections). Trimmed to hero + 3 steps + 6-vault table + one-line tech strip; the PWA install steps now live inside a collapsed `details` (`INSTALL AS AN APP · PWA`); copy cut to 227 visible words, 1575 px tall. No vault numbers, CTAs or the TRY FREE guest path changed.
+- **“Is this a game, a demo, a beta or the real thing?”** → The build is live on devnet with test SOL. Now stated where the player looks: map top bar `SEASON 1 · DEVNET · TEST SOL`, run header `LIVE · SOL` / `PRACTICE · NO STAKE`, chart pill `LIVE · PYTH LAZER` / `PRACTICE · LIVE PRICE`, HOW IT WORKS status line (`LIVE ON SOLANA DEVNET · REAL ON-CHAIN RUNS · TEST SOL ONLY, NO REAL MONEY · PRACTICE HAS NO STAKE`), result fine print `DEVNET · TEST SOL`.
+- **“Why does the chart move like that? Is it demo or real SOL?”** → Prices are the real Pyth Lazer feed read from the MagicBlock devnet rollups (measured: `publish_time` 0–4 s old, SOL ≈ $57.4 matching the market; README has the account addresses). The chart was auto-scaled to a tight window with **no axis labels**, so a 0.1 % move filled the screen; it also opened **blank with `0.00`** for the first several seconds of a run while the ER read landed. Fixes: price axis (3 ticks), time axis (`−24s / −12s / NOW`), entry label moved to the left, live price pill on the right axis, `CONNECTING TO LIVE FEED…` empty state; the vault door now warms the feed and a new run is seeded with the last live print (no blank chart, `—` instead of `0.00`).
+- **“Things move too fast to react.”** Every order already burns clock; now the clock shows it: a `−Ns` flash appears next to the timer when an order lands, and a flat run shows `TAP LONG OR SHORT TO OPEN` next to the leverage chip until the first trade.
+- **Short-phone fit (found while verifying at 320×568):** the `max-height:700px` rule let `.run` flex the chart to 1255 px and push the pad off screen. The run stays locked to `100dvh` with a `90 px` chart floor; only portrait screens ≤460 px tall fall back to scrolling with a fixed 220 px chart. Under 380 px the header hides the asset/no-stake suffix and the chart pills shrink so they do not collide.
+- Verified in production at 1440×900, 390×844 and 320×568 (chart harness screenshots for profit/loss/flat/empty, live run on request, practice run on mobile). `tsc --noEmit`, `pnpm build`, 62 Node + 27 component tests green; new `tests/components/run-screen-clarity.test.tsx` (4).
